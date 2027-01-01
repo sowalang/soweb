@@ -1,0 +1,2 @@
+# GitHub nie zna Sowy, więc koloruje pliki .sowa jak Rusta.
+*.sowa linguist-language=Rust
