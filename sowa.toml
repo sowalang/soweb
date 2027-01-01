@@ -1,3 +1,6 @@
 # Biblioteka: bez main i bez zasobów. Publiczne jest to, co stoi w src/soweb.sowa.
 [project]
 name = "soweb"
+
+[libraries]
+crypto = { git = "https://github.com/sowalang/crypto", version = "0.1.0", commit = "8ad40abceb2ecacfbe2c2bea42a6b63f9125c190", hash = "sha384-1e1d5611d824bc816a471725537396d3237e451b92afc8dd3d8da1cbf5afde51b887172ee7e7cbea14a3fe3f6458fd0a" }
