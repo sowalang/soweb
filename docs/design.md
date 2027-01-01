@@ -1,6 +1,6 @@
 # Kierunek soweb
 
-Stan na 2027-01-01: jest serwer MCP i jedna aplikacja, [clients](https://github.com/sowalang/soweb-examples/tree/main/clients). Reszta tego opisu to plan.
+Stan na 2027-01-01: jest serwer MCP, ekran w przeglądarce (`browser_screen`) i jedna aplikacja, [clients](https://github.com/sowalang/soweb-examples/tree/main/clients). Reszta tego opisu to plan.
 
 ## Cel
 
@@ -44,7 +44,7 @@ Przykład to logowanie. Aplikacja ma własną tabelę osób, sama zapisuje sesj�
 
 ## Ekran: HTML i JavaScript
 
-**Stan: plan.** Dziś działa tylko `show` na serwerze.
+**Stan:** `show` i `change` działają w przeglądarce ([jak użyć](../README.md#ekran-w-przeglądarce)). Jeszcze nie ma: wysyłania JavaScriptu tylko dla ekranu z `change`, `show` z parametrem `person`, podmiany samych wstawionych wartości i ostrzeżenia w `sowa review`. Skrypt porównuje na razie nowy HTML ze starym.
 
 Nikt nie pisze osobno HTML-a i JavaScriptu. Ekran to dane i czyste funkcje, a resztę robi kompilator:
 
@@ -81,7 +81,7 @@ Gdy ktoś pisze w polu formularza, który prowadzi pod ten sam adres, albo klika
 ### Kolejność prac
 
 1. Płynne przejścia między stronami, w samym CSS. Wczytywanie strony, zanim ktoś kliknie, wymaga zmiany w Sowie (niżej).
-2. JavaScript z czystych funkcji, a na nim filtrowanie listy bez pytania serwera. Test na losowych danych porównuje wynik z przeglądarki i z serwera. Obecne tłumaczenie Sowy na JavaScript (`--bun`) jest przestarzałe i nie zna m.in. `Map`, `NoValue` ani bibliotek, więc trzeba je odnowić albo napisać od nowa.
+2. ~~JavaScript z czystych funkcji, a na nim filtrowanie listy bez pytania serwera.~~ Zrobione: `sowa build --target js` i `browser_screen`.
 3. Formularz, API i narzędzia dla AI z jednego typu `Action`.
 4. Zmiany na żywo: serwer wysyła fragment strony, gdy dane zmieni ktoś inny.
 
@@ -101,6 +101,7 @@ Przeglądarka, która czegoś nie umie, pokazuje zwykłą stronę.
 ### Otwarte pytania
 
 - **Jak włączyć wczytywanie przed kliknięciem?** Reguły podaje się w znaczniku `<script>` albo w nagłówku odpowiedzi. `clients` zabrania `<script` na stronie i ma tak zostać, a własnych nagłówków program w Sowie nie ustawia. Mógłby je wysyłać sam serwer.
+- **Skąd aplikacja ma brać `soweb.js`?** Dziś kopiuje go sama i może zostać ze starą wersją. Serwer Sowy mógłby podawać pliki biblioteki wprost, ale to zmiana w języku.
 - **Jak wysyłać zmiany na żywo?** Serwer Sowy nie ma jeszcze połączeń, które zostają otwarte.
 
 ### Porównanie z LiveView i podobnymi
@@ -123,6 +124,9 @@ Erlang, na którym stoją LiveView i Hologram, ma dziś dwie przewagi: używa ws
 - **Stan każdej otwartej strony w pamięci serwera, jak w LiveView:** każde kliknięcie czeka wtedy na sieć, a po zerwaniu połączenia ginie to, czego nie ma w adresie, w formularzu ani w bazie.
 - **Nazwa zdarzenia w atrybucie** (`<input name="text" sends="SearchTyped">`): nowy atrybut do nauczenia, a bez JavaScriptu i tak potrzebny jest formularz.
 - **Funkcja w atrybucie, jak w Elmie i Reakcie** (`oninput="{text => SearchTyped(text: text)}"`): najtrudniej to przeczytać, a `Html` przestaje być zwykłym tekstem.
+- **Skrypt soweb wpisany w treść strony:** nie trzeba by go kopiować, ale szedłby z każdą stroną od nowa, a JavaScript w tekście Sowy trudno czytać i poprawiać.
+- **Opis samych atrybutów zamiast `browser_screen`:** każda aplikacja powtarzałaby `data-screen` i resztę znaczników, a literówka psułaby stronę bez żadnego komunikatu.
+- **Stałe adresy skryptów** (`/app.js` i `/soweb.js`): aplikacja, która trzyma pliki gdzie indziej albo ma wersję w nazwie pliku, nie mogłaby użyć `browser_screen`. Adresy podaje więc aplikacja.
 - **TypeScript jako wynik kompilacji:** typy sprawdziła już Sowa. Pliki `.d.ts` mają sens tylko dla starych widżetów.
 
 ## AI proponuje, człowiek zatwierdza
@@ -151,7 +155,4 @@ Odrzucone:
 ## Następne kroki
 
 1. Logowanie w `clients`, na jego własnych tabelach, żeby było wiadomo, kto zatwierdza. Do soweb trafi z niego tylko to, co [przyda się każdej aplikacji](#soweb-daje-funkcje-a-aplikacja-decyduje).
-2. Filtrowanie listy w przeglądarce bez pytania serwera.
-3. Formularz i narzędzia dla AI z jednego typu. Dziś opisuje się je osobno.
-
-Drugi zależy od zmiany w samym języku. Lista takich zmian jest w [rationale-2027.md](https://github.com/sowalang/sowa/blob/main/docs/rationale-2027.md) Sowy.
+2. Formularz i narzędzia dla AI z jednego typu. Dziś opisuje się je osobno.
