@@ -1,10 +1,10 @@
 // Część soweb, która działa w przeglądarce, na stronie z `soweb.browser_screen`. Formularz GET i link z `?`
-// nie wczytują strony: nowy ekran liczą `change` i `show` z aplikacji (app.js robi `sowa build --target js`),
+// nie wczytują strony: nowy ekran liczą `change` i `show` z aplikacji (ten plik robi `sowa build --target js`),
 // a gdy `change` odpowie AskServer, to samo pytanie idzie do serwera.
 // Bez tego pliku wszystko też działa, tylko każda zmiana wczytuje stronę od nowa.
-import { change, show } from "/app.js";
-
-const root = document.getElementById("screen");
+const SCREEN = "[data-screen]";
+const root = document.querySelector(SCREEN);
+const { change, show } = await import(root.dataset.app);
 // Ostatni ekran z serwera. Własnego stanu przeglądarka nie ma: reszta jest w polach formularza.
 let screen = JSON.parse(root.dataset.screen);
 let asking;
@@ -27,7 +27,7 @@ async function go(query, { typing, push } = {}) {
     try {
       const answer = await fetch(url, { signal });
       if (!answer.ok) throw new Error(answer.statusText);
-      const page = new DOMParser().parseFromString(await answer.text(), "text/html").getElementById("screen");
+      const page = new DOMParser().parseFromString(await answer.text(), "text/html").querySelector(SCREEN);
       screen = JSON.parse(page.dataset.screen);
       html = page.innerHTML;
     } catch (e) {

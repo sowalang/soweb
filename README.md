@@ -10,6 +10,8 @@ sowa add https://github.com/sowalang/soweb
 
 Cała działająca aplikacja jest w [soweb-examples/clients](https://github.com/sowalang/soweb-examples/tree/main/clients).
 
+**soweb daje funkcje, a aplikacja decyduje.** Tabele, role, zasady haseł i teksty na stronach należą do aplikacji, a soweb ich nie narzuca. Dokładny podział jest w [docs/design.md](docs/design.md#soweb-daje-funkcje-a-aplikacja-decyduje).
+
 ## Serwer MCP
 
 Aplikacja opisuje swoje narzędzia zwykłymi danymi:
@@ -75,11 +77,11 @@ Ekran wstawia na stronę jedna funkcja:
 html"
   <!doctype html>
   <title>Klienci</title>
-  {soweb.browser_screen(to_json(screen), show(screen))}
+  {soweb.browser_screen(to_json(screen), show(screen), soweb.Scripts(app: "/app.js", soweb: "/soweb.js"))}
   "
 ```
 
-Przeglądarka potrzebuje dwóch plików w katalogu `static` serwera: funkcji aplikacji (`app.js`) i części soweb (`soweb.js`). Katalog jest wbudowany w program, więc pliki kopiuje się przed ostatnim budowaniem. W miejsce `0.0.0` wpisz wersję soweb z `sowa.toml`:
+`Scripts` to adresy dwóch plików, których potrzebuje przeglądarka: funkcji aplikacji i części soweb. Gdzie leżą i jak się nazywają, decyduje aplikacja. Najprościej trzymać je w katalogu `static` serwera. Jest wbudowany w program, więc pliki kopiuje się przed ostatnim budowaniem. W miejsce `0.0.0` wpisz wersję soweb z `sowa.toml`:
 
 ```sh
 sowa build --target js --only change,show
@@ -94,7 +96,7 @@ Obie kopie wpisz do `.gitignore`, bo powstają przy budowaniu.
 - **Ważne elementy mają `id`.** Po nim skrypt poznaje, że to ten sam element, także gdy zmienił miejsce.
 - **Fokus** trafia na element z `autofocus`, gdy ten właśnie się pojawił.
 - **Lista podpowiedzi** to pole z `role="combobox"` i `aria-controls`, a w liście elementy z `role="option"` i `id`. Strzałki, Enter i Escape działają wtedy same. Zakładki z `role="tab"` przełączają strzałki, a `data-next="id"` przy polu mówi, dokąd prowadzi Enter.
-- **Dla CSS:** `#screen` ma `data-live`, gdy skrypt działa, i `aria-busy`, gdy czeka na serwer dłużej niż 0,15 s.
+- **Dla CSS:** element z ekranem, czyli `[data-screen]`, ma `data-live`, gdy skrypt działa, i `aria-busy`, gdy czeka na serwer dłużej niż 0,15 s.
 
 Potrzebna jest Sowa z [`--target js`](https://github.com/sowalang/sowa/blob/main/docs/browser.md#same-funkcje-jako-javascript).
 

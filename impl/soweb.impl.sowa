@@ -10,11 +10,11 @@ type ToolParams
 type HeadersCheck = HeadersMatch
 
 // Nazwy `screen` i `data-screen` zna impl/browser/soweb.js.
-fn browser_screen(data: String, body: Html) -> Html
+fn browser_screen(data: String, body: Html, scripts: Scripts) -> Html
   return html"
-    <link rel="modulepreload" href="/app.js">
-    <script type="module" src="/soweb.js"></script>
-    <div id="screen" data-screen="{data}">{body}</div>
+    <link rel="modulepreload" href="{scripts.app}">
+    <script type="module" src="{scripts.soweb}"></script>
+    <div data-screen="{data}" data-app="{scripts.app}">{body}</div>
     "
 
 fn read_mcp(body: String, server: McpServer) -> ToolCall | McpReply | McpError

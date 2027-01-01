@@ -1,9 +1,16 @@
 desc Framework webowy: serwer MCP, przez który AI proponuje akcje, i ekran, który zmienia się w przeglądarce.
 
-fn browser_screen(data: String, body: Html) -> Html
+fn browser_screen(data: String, body: Html, scripts: Scripts) -> Html
   desc
     Wstawia na stronę ekran, który po każdej literze i kliknięciu zmienia się bez wczytywania strony.
     `data` to `to_json(screen)`, a `body` to `show(screen)`. Całe `data` widać w źródle strony.
+
+type Scripts
+  desc
+    Adresy, pod którymi aplikacja podaje dwa pliki: `app` to jej własne funkcje z `sowa build --target js`,
+    a `soweb` to `soweb.js` z tej biblioteki.
+  app: String
+  soweb: String
 
 type McpServer
   desc Tak aplikacja przedstawia się AI. `instructions` AI czyta, zanim użyje narzędzia.
