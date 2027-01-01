@@ -105,3 +105,8 @@ test Nieobsługiwana wersja w nagłówku i w treści dostaje listę obsługiwany
 test Strona w przeglądarce nie użyje narzędzi, nawet z dobrymi nagłówkami
   for site in ["https://example.com", "http://localhost:7777", "null"]
     post(headers_of("tools/list", NoField) with origin: site, "tools/list", "") == to_json(FromWebPage)
+
+test Dane ekranu są na stronie tekstem, a nie znacznikami
+  page = to_string(browser_screen("{\"q\":\"\\\"><script>\"}", html"<p>Jan</p>"))
+  contains(page, "<div id=\"screen\" data-screen=\"{&quot;q&quot;:&quot;\\&quot;&gt;&lt;script&gt;&quot;}\"><p>Jan</p></div>") == true
+  len(split(page, "<script")) == 2

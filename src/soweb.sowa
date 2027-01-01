@@ -1,4 +1,9 @@
-desc Framework webowy. Na razie jest serwer MCP: AI szuka i proponuje akcje, a człowiek je zatwierdza.
+desc Framework webowy: serwer MCP, przez który AI proponuje akcje, i ekran, który zmienia się w przeglądarce.
+
+fn browser_screen(data: String, body: Html) -> Html
+  desc
+    Wstawia na stronę ekran, który po każdej literze i kliknięciu zmienia się bez wczytywania strony.
+    `data` to `to_json(screen)`, a `body` to `show(screen)`. Całe `data` widać w źródle strony.
 
 type McpServer
   desc Tak aplikacja przedstawia się AI. `instructions` AI czyta, zanim użyje narzędzia.

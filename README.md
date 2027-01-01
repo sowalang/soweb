@@ -2,7 +2,7 @@
 
 Framework webowy w języku [Sowa](https://github.com/sowalang/sowa). Aplikację pisze w nim głównie agent, a człowiek zatwierdza krótką specyfikację z `src/`.
 
-**Wersje 0.x są próbne.** Na razie jest tylko pierwsza część: serwer MCP, przez który AI szuka danych i proponuje zmiany, a zatwierdza je człowiek. Używa jej jeden program, a funkcje i typy mogą się zmienić w każdej wersji. Co ma być dalej i dlaczego tak, mówi [docs/design.md](docs/design.md).
+**Wersje 0.x są próbne.** Na razie są dwie części: serwer MCP, przez który AI szuka danych i proponuje zmiany, a zatwierdza je człowiek, oraz ekran, który zmienia się w przeglądarce bez wczytywania strony. Funkcje i typy mogą się zmienić w każdej wersji. Co ma być dalej i dlaczego tak, mówi [docs/design.md](docs/design.md).
 
 ```sh
 sowa add https://github.com/sowalang/soweb
@@ -56,9 +56,57 @@ Gdy aplikacja potrzebuje też innych nagłówków, ma własny typ `Headers` i pr
 
 Potrzebna jest Sowa z [nagłówkami w `Request`](https://github.com/sowalang/sowa/blob/main/docs/design.md#nagłówki-i-ciasteczka).
 
-Wszystko, co biblioteka udostępnia, stoi w [src/soweb.sowa](src/soweb.sowa). Kod jest w [impl/](impl/), a testy w [tests/](tests/). Biblioteka ma same czyste funkcje: nie czyta plików, nie łączy się z siecią ani z bazą.
+## Ekran w przeglądarce
 
-## Ograniczenia
+Lista może się filtrować po każdej literze, a zakładki przełączać od razu, bez czekania na serwer i bez pisania JavaScriptu. Aplikacja ma w `src/` dwie funkcje bez uprawnień:
+
+```
+type Answer = Screen | AskServer
+
+fn show(screen: Screen) -> Html
+fn change(screen: Screen, query: String) -> Answer
+```
+
+`change` dostaje ostatni ekran z serwera i pola formularza, zapisane tak jak w adresie, np. `q=kow`. Oddaje nowy ekran albo `AskServer`, gdy przeglądarka nie ma wszystkich danych. Wtedy to samo pytanie idzie do serwera.
+
+Ekran wstawia na stronę jedna funkcja:
+
+```
+html"
+  <!doctype html>
+  <title>Klienci</title>
+  {soweb.browser_screen(to_json(screen), show(screen))}
+  "
+```
+
+Przeglądarka potrzebuje dwóch plików w katalogu `static` serwera: funkcji aplikacji (`app.js`) i części soweb (`soweb.js`). Katalog jest wbudowany w program, więc pliki kopiuje się przed ostatnim budowaniem. W miejsce `0.0.0` wpisz wersję soweb z `sowa.toml`:
+
+```sh
+sowa build --target js --only change,show
+cp .sowa/app.js impl/public/app.js
+cp .sowa/libs/soweb-0.0.0/impl/browser/soweb.js impl/public/soweb.js
+sowa build
+```
+
+- **Zdarzeniem jest zwykły formularz GET pod ten sam adres albo link z `?`,** np. `<a href="?tab=paid">`. Bez JavaScriptu działają tak samo, tylko wczytują stronę. Formularz POST zawsze idzie do serwera.
+- **Ważne elementy mają `id`.** Po nim skrypt poznaje, że to ten sam element, także gdy zmienił miejsce.
+- **Fokus** trafia na element z `autofocus`, gdy ten właśnie się pojawił.
+- **Lista podpowiedzi** to pole z `role="combobox"` i `aria-controls`, a w liście elementy z `role="option"` i `id`. Strzałki, Enter i Escape działają wtedy same. Zakładki z `role="tab"` przełączają strzałki, a `data-next="id"` przy polu mówi, dokąd prowadzi Enter.
+- **Dla CSS:** `#screen` ma `data-live`, gdy skrypt działa, i `aria-busy`, gdy czeka na serwer dłużej niż 0,15 s.
+
+Potrzebna jest Sowa z [`--target js`](https://github.com/sowalang/sowa/blob/main/docs/browser.md#same-funkcje-jako-javascript).
+
+Wszystko, co biblioteka udostępnia, stoi w [src/soweb.sowa](src/soweb.sowa). Kod jest w [impl/](impl/), a testy w [tests/](tests/). Biblioteka ma same czyste funkcje: nie czyta plików, nie łączy się z siecią ani z bazą. Wyjątkiem jest [impl/browser/soweb.js](impl/browser/soweb.js), czyli zwykły JavaScript: uprawnienia Sowy go nie ograniczają. Pyta tylko serwer, z którego przyszła strona.
+
+## Ograniczenia ekranu w przeglądarce
+
+- **Całe `Screen` widać w źródle strony,** także pole, którego `show` nie pokazuje. Nie wkładaj tam niczego, czego ta osoba nie ma zobaczyć.
+- **Biblioteka nie sprawdza, czy `change` daje to samo, co serwer.** Porównaj je testem w aplikacji.
+- **Jeden ekran na stronie,** a `show` ma jeden parametr.
+- **`soweb.js` sprawdzony jest tylko w Chromium.** Testy w [tests/](tests/) go nie uruchamiają.
+- **Po zmianie wersji soweb trzeba skopiować `soweb.js` jeszcze raz.** Sowa tego nie przypomni.
+
+## Ograniczenia serwera MCP
 
 - **Biblioteka nie pilnuje, czy aplikacja dotrzymuje słowa.** `OnlyProposes` to informacja dla AI. Czy narzędzie naprawdę tylko proponuje, widać w kodzie aplikacji.
 - **Tylko MCP 2026-07-28.** Starsze programy, które zaczynają od `initialize`, dostaną błąd z numerem tej wersji. Z samego protokołu są tylko narzędzia, bez zasobów, promptów i powiadomień.
