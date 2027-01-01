@@ -23,6 +23,71 @@ Aplikacja składa się z trzech rodzajów funkcji, a sygnatura mówi, gdzie dzia
 
 `Action` to zwykły typ z wariantami, który wymienia wszystko, co da się zmienić. Z jednej definicji mają powstać formularz, API i narzędzia dla modeli, z tymi samymi warunkami.
 
+## Ekran: HTML i JavaScript
+
+**Stan: plan.** Dziś działa tylko `show` na serwerze.
+
+Nikt nie pisze osobno HTML-a i JavaScriptu. Ekran to dane i czyste funkcje, a resztę robi kompilator:
+
+```
+fn show(screen: Screen, person: Person) -> Html      // bez uprawnień: serwer i przeglądarka
+fn change(screen: Screen, event: Event) -> Screen    // bez uprawnień: przeglądarka
+fn perform(action: Action, db: Tcp) -> …             // ma bazę: tylko serwer
+```
+
+- **O miejscu decyduje sygnatura.** Nie ma oznaczeń w rodzaju „use client”. Funkcja z `db` nie może trafić do przeglądarki, bo przeglądarka nie ma czego jej podać.
+- **Pierwsza odpowiedź to gotowy HTML.** Strona działa bez JavaScriptu, a linki i formularze są zwykłe.
+- **JavaScript powstaje tylko dla ekranu, który ma `change`.** Pozostałe go nie dostają.
+- **Zmienia się tylko to, co trzeba.** Kompilator już dziś dzieli `html"…"` na stały tekst i wstawione wartości, więc wie, które miejsce strony podmienić. Nie trzeba porównywać całej strony z poprzednią.
+- **AI składa ekran z danych.** Podaje wartość typu `Screen`, a nie HTML, więc nie wstawi własnego skryptu.
+- **Gdy ekran ma `change`, całe `Screen` i `Person` trafiają do przeglądarki**, także pole, którego `show` nie pokazuje. Dlatego `sowa review` ma ostrzegać: „to pole zacznie trafiać do przeglądarki”.
+
+### Kolejność prac
+
+1. Płynne przejścia między stronami, w samym CSS. Wczytywanie strony, zanim ktoś kliknie, wymaga zmiany w Sowie (niżej).
+2. JavaScript z czystych funkcji, a na nim filtrowanie listy bez pytania serwera. Test na losowych danych porównuje wynik z przeglądarki i z serwera.
+3. Formularz, API i narzędzia dla AI z jednego typu `Action`.
+4. Zmiany na żywo: serwer wysyła fragment strony, gdy dane zmieni ktoś inny.
+
+### Co umieją przeglądarki
+
+Od której wersji, stan na 2027-01-01:
+
+| Co | Chrome | Safari | Firefox |
+|---|---|---|---|
+| [przejścia między stronami](https://github.com/mdn/browser-compat-data/blob/main/css/at-rules/view-transition.json) (`@view-transition`) | 126 | 18.2 | 162 |
+| [przycisk, który otwiera okno bez JavaScriptu](https://github.com/mdn/browser-compat-data/blob/main/html/elements/button.json) (`commandfor`) | 135 | 26.2 | 144 |
+| [wczytywanie przed kliknięciem](https://github.com/mdn/browser-compat-data/blob/main/html/elements/script.json) (`speculationrules`) | 109 | 27.3 | tylko wersja testowa |
+| [podmiana fragmentu bez JavaScriptu](https://github.com/mdn/browser-compat-data/blob/main/html/elements/template.json) (`<template for>`) | 150 | nie | nie |
+
+Przeglądarka, która czegoś nie umie, pokazuje zwykłą stronę.
+
+### Otwarte pytania
+
+- **Jak w `html"…"` zapisać, że pole wysyła zdarzenie?** To nowa składnia w Sowie.
+- **Jak włączyć wczytywanie przed kliknięciem?** Reguły podaje się w znaczniku `<script>` albo w nagłówku odpowiedzi. `clients` zabrania `<script` na stronie i ma tak zostać, a własnych nagłówków program w Sowie nie ustawia. Mógłby je wysyłać sam serwer.
+- **Jak wysyłać zmiany na żywo?** Serwer Sowy nie ma jeszcze połączeń, które zostają otwarte.
+
+### Porównanie z LiveView i podobnymi
+
+Tamte narzędzia działają już dziś, a soweb jest tu planem. Sam pomysł nie jest nowy: najbliżej jest Hologram.
+
+| | Gdzie jest stan ekranu | Co robi kliknięcie | Skąd wiadomo, gdzie działa kod |
+|---|---|---|---|
+| [Phoenix LiveView](https://github.com/phoenixframework/phoenix_live_view) (Elixir) | na serwerze, osobny proces dla każdej otwartej strony | idzie do serwera stałym połączeniem | na serwerze, a JavaScript pisze się osobno |
+| [Hologram](https://github.com/bartblast/hologram) (Elixir) | w przeglądarce | akcja działa w przeglądarce, a polecenie na serwerze | z rodzaju funkcji: `action` albo `command` |
+| [Lustre](https://github.com/lustre-labs/lustre) (Gleam) | w przeglądarce albo na serwerze | zależy od wybranego trybu | wybiera się tryb komponentu |
+| soweb | w przeglądarce | `change` działa w przeglądarce, a `perform` na serwerze | z uprawnień w sygnaturze |
+
+Co ma wyróżniać soweb: uprawnienia i warunki w typach oraz człowiek, który zatwierdza to, co widać w `src/`.
+
+Erlang, na którym stoją LiveView i Hologram, ma dziś dwie przewagi: używa wszystkich rdzeni, a długie liczenie nie wstrzymuje innych zapytań. Serwer Sowy działa na jednym rdzeniu. Pomiary i plan są w [rationale-2027.md](https://github.com/sowalang/sowa/blob/main/docs/rationale-2027.md#lekkie-procesy-z-elixira-i-serwer-który-czeka-2027-01-01) Sowy.
+
+### Odrzucone przy ekranie
+
+- **Stan każdej otwartej strony w pamięci serwera, jak w LiveView:** każde kliknięcie czeka wtedy na sieć, a po zerwaniu połączenia ginie to, czego nie ma w adresie, w formularzu ani w bazie.
+- **TypeScript jako wynik kompilacji:** typy sprawdziła już Sowa. Pliki `.d.ts` mają sens tylko dla starych widżetów.
+
 ## AI proponuje, człowiek zatwierdza
 
 Akcję można zapisać i pokazać przed wykonaniem. Aplikacja zamienia prośbę od AI na wartość, która oznacza tylko szukanie albo propozycję, a robi to czysta funkcja, czyli bez dostępu do bazy. Propozycja leży w bazie jako `Action`, a po zatwierdzeniu wykonuje ją ta sama funkcja `perform`, co formularz ze strony.
