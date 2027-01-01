@@ -27,11 +27,16 @@ Aplikacja składa się z trzech rodzajów funkcji, a sygnatura mówi, gdzie dzia
 
 Akcję można zapisać i pokazać przed wykonaniem. Aplikacja zamienia prośbę od AI na wartość, która oznacza tylko szukanie albo propozycję, a robi to czysta funkcja, czyli bez dostępu do bazy. Propozycja leży w bazie jako `Action`, a po zatwierdzeniu wykonuje ją ta sama funkcja `perform`, co formularz ze strony.
 
+Nagłówki żądania sprawdza biblioteka, bo MCP każe porównać je z treścią, a treść i tak czyta ona. Dostaje je jako dane, więc dalej nie ma żadnych uprawnień.
+
 Odrzucone:
 
 - **AI wykonuje akcję od razu, a o zgodę pyta jej program:** wtedy o tym, czy człowiek coś zobaczy, decyduje ustawienie tego programu, a nie aplikacja.
 - **Starsze MCP z `initialize` i sesją:** wersja 2026-07-28 nie ma sesji, więc każda prośba to zwykłe żądanie `POST` i serwer niczego nie pamięta. Claude Code 2.1.358 już jej używa.
 - **Propozycja jako gotowy SQL albo opis słowami:** człowiek zatwierdzałby coś innego, niż program potem wykona.
+- **Lista dozwolonych stron w `McpServer`:** Claude Code nie podaje `Origin`, a strony, która używa MCP prosto z przeglądarki, żadna aplikacja jeszcze nie ma. Dlatego każde żądanie z `Origin` jest odrzucane.
+- **Nagłówki jako nowy parametr `read_mcp`:** MCP działa też bez HTTP, przez wejście i wyjście programu, a tam nagłówków nie ma.
+- **Gotowa odpowiedź HTTP z biblioteki:** typ `Response` należy do aplikacji, a z jej `match` widać, jaki kod dostanie AI.
 
 ## Odrzucone
 
@@ -42,7 +47,7 @@ Odrzucone:
 
 ## Następne kroki
 
-1. Nagłówki, ciasteczka i logowanie, żeby było wiadomo, kto zatwierdza.
+1. Logowanie, żeby było wiadomo, kto zatwierdza. Ciasteczka Sowa już ma, a brakuje hashowania haseł.
 2. Filtrowanie listy w przeglądarce bez pytania serwera.
 3. Formularz i narzędzia dla AI z jednego typu. Dziś opisuje się je osobno.
 
