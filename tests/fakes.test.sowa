@@ -1,0 +1,57 @@
+// Baza, w której konta mają Jan i Ola. Klucz Jana to pierwszy `random.token()` w każdym teście.
+// Pozostałe adresy i klucze to przypadki brzegowe, każdy z jedną nietypową odpowiedzią.
+
+fn test_db(sent: Bytes) -> Bytes
+  count = "insert into soweb_login_attempts as a (email, attempts, since) values ($1, 1, now()) on conflict (email) do update set attempts = case when a.since < now() - interval '15 minutes' then 1 else a.attempts + 1 end, since = case when a.since < now() - interval '15 minutes' then now() else a.since end returning attempts"
+  hash = "select password_hash from soweb_users where email = $1"
+  start = "with started as (insert into soweb_sessions (key_hash, user_id, expires_at) select sha256(convert_to($1, 'UTF8')), id, now() + interval '30 days' from soweb_users where email = $2 and password_hash = $3 returning user_id) select id, email, role from soweb_users where id = (select user_id from started)"
+  forget = "delete from soweb_login_attempts where email = $1 or since < now() - interval '15 minutes'"
+  session = "select u.id, u.email, u.role from soweb_sessions s join soweb_users u on u.id = s.user_id where s.key_hash = sha256(convert_to($1, 'UTF8')) and s.expires_at > now()"
+  delete = "delete from soweb_users where email = $1 returning id, email, role"
+  correct = "$scrypt$ln=14,r=8,p=5$abcdefghijklmnopqrstuvwxyz234567$x6PXGFt3T2kctxcovqW+/qI3ErqD+7z7f21O9Sx9asY"
+  columns = ["id", "email", "role"]
+  return postgres.fake(sent, fake_users([FakeUser(user: jan(), key: first_token()), FakeUser(user: ola(), key: ola_key())]) + [
+    // Nie ma takiego konta, a to dziesiąta próba.
+    postgres.Answer(sql: count, values: ["nikt@firma.pl"], columns: ["attempts"], rows: [[10]]),
+    postgres.Answer(sql: hash, values: ["nikt@firma.pl"], columns: ["password_hash"], rows: []),
+    postgres.Answer(sql: delete, values: ["nikt@firma.pl"], columns: columns, rows: []),
+    // Jedenasta próba z dobrym hasłem.
+    postgres.Answer(sql: count, values: ["zbyt@firma.pl"], columns: ["attempts"], rows: [[11]]),
+    postgres.Answer(sql: hash, values: ["zbyt@firma.pl"], columns: ["password_hash"], rows: [[correct]]),
+    // Hasło zmieniło się między sprawdzeniem a początkiem sesji.
+    postgres.Answer(sql: count, values: ["zmiana@firma.pl"], columns: ["attempts"], rows: [[1]]),
+    postgres.Answer(sql: hash, values: ["zmiana@firma.pl"], columns: ["password_hash"], rows: [[correct]]),
+    postgres.Answer(sql: start, values: [first_token(), "zmiana@firma.pl", correct], columns: columns, rows: []),
+    postgres.Answer(sql: forget, values: ["zmiana@firma.pl"], columns: [], rows: [[]]),
+    // Sesja wygasła albo nigdy jej nie było.
+    postgres.Answer(sql: session, values: [old_key()], columns: columns, rows: []),
+    // Ktoś wpisał do tabeli coś, co nie jest adresem.
+    postgres.Answer(sql: session, values: [broken_key()], columns: columns, rows: [[3, "ewa", "Editor"]]),
+  ])
+
+fn jan() -> User
+  return User(id: 1, email: "jan@firma.pl", role: "Editor")
+
+fn ola() -> User
+  return User(id: 2, email: "ola@firma.pl", role: "Viewer")
+
+fn first_token() -> String
+  return "3cdp7qfpna7wsbc7avkxx5dzwwnf7ri7"
+
+fn ola_key() -> String
+  return "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+fn old_key() -> String
+  return "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+
+fn broken_key() -> String
+  return "cccccccccccccccccccccccccccccccc"
+
+fn password() -> String
+  return "correct horse battery"
+
+fn long_text(count: Int) -> String
+  var text = ""
+  while len(text) < count
+    text = text + "a"
+  return text

@@ -164,3 +164,192 @@ fn cached(result: Map<String, Json>) -> Map<String, Json>
 
 fn set(map: Map<String, Json>, key: String, value: Json) -> Map<String, Json>
   return put(map, key, value)
+
+fn create_user_tables(db: Tcp) -> UserTablesReady | UserError
+  for sql in tables_sql()
+    try postgres.query(sql, [], db)
+  return UserTablesReady
+
+fn save_user(email: UserEmail, password: NewPassword, role: String, token: String, db: Tcp) -> User | UserError
+  name = lower(email)
+  saved = try postgres.transaction([
+    postgres.Query(sql: save_user_sql(), values: [name, password_hash(password, token), role]),
+    postgres.Query(sql: end_sessions_sql(), values: [name]),
+    postgres.Query(sql: end_ai_key_sql(), values: [name]),
+    postgres.Query(sql: forget_attempts_sql(), values: [name]),
+  ], db)
+  match try read_users(at(saved, 0))
+    [user] => return user
+    _      => return BadUserRow
+
+fn delete_user(email: String, db: Tcp) -> User | NoUser | UserError
+  match try read_users(try postgres.query(delete_user_sql(), [lower(trim(email))], db))
+    [user] => return user
+    _      => return NoUser
+
+// Próba jest policzona, zanim biblioteka sprawdzi hasło, więc wiele prób naraz nie ominie limitu.
+// Dla adresu bez konta wszystko trwa tyle samo i tak samo się kończy.
+fn log_in(form: LoginForm, token: String, db: Tcp) -> Session | WrongLogin | TooManyLogins | UserError
+  email = lower(trim(form.email)) as UserEmail or return WrongLogin
+  if len(form.password) > 200
+    return WrongLogin
+  found = try postgres.transaction([
+    postgres.Query(sql: count_attempt_sql(), values: [email]),
+    postgres.Query(sql: password_sql(), values: [email]),
+  ], db)
+  if try attempts(at(found, 0)) > 10
+    return TooManyLogins
+  hash = try saved_hash(at(found, 1))
+  if not password_matches(form.password, hash)
+    return WrongLogin
+  return try start_session(email, hash, token, db)
+
+fn log_out(key: String | NoField, db: Tcp) -> LoggedOut | UserError
+  match key
+    NoField => return LoggedOut
+    String k =>
+      try postgres.query(end_session_sql(), [k], db)
+      return LoggedOut
+
+fn session_user(key: String | NoField, db: Tcp) -> User | LoggedOut | UserError
+  match key
+    NoField  => return LoggedOut
+    String k => return try key_user(session_user_sql(), k, db)
+
+fn ai_user(authorization: String | NoField, db: Tcp) -> User | LoggedOut | UserError
+  match authorization
+    NoField => return LoggedOut
+    String text =>
+      if not starts_with(text, "Bearer ")
+        return LoggedOut
+      return try key_user(ai_user_sql(), drop_prefix(text, "Bearer "), db)
+
+fn save_ai_key(id: UserId, token: String, db: Tcp) -> AiKeySaved | UserError
+  try postgres.query(save_ai_key_sql(), [id, token], db)
+  return AiKeySaved
+
+fn delete_ai_key(id: UserId, db: Tcp) -> AiKeyDeleted | UserError
+  try postgres.query(delete_ai_key_sql(), [id], db)
+  return AiKeyDeleted
+
+fn fake_users(users: List<FakeUser>) -> List<postgres.Answer>
+  var answers = [postgres.Answer(sql: old_sessions_sql(), values: [], columns: [], rows: [])]
+  for sql in tables_sql()
+    answers = answers + [postgres.Answer(sql: sql, values: [], columns: [], rows: [])]
+  for u in users
+    answers = answers + fake_user(u.user, u.key)
+  return answers
+
+type PasswordRow
+  password_hash: String
+
+type Attempts
+  attempts: Int
+
+// Gdy ktoś w tej chwili zmienił hasło albo usunął konto, skrót już nie pasuje i sesja nie powstanie.
+fn start_session(email: String, hash: String, token: String, db: Tcp) -> Session | WrongLogin | UserError
+  started = try postgres.transaction([
+    postgres.Query(sql: start_session_sql(), values: [token, email, hash]),
+    postgres.Query(sql: forget_attempts_sql(), values: [email]),
+    postgres.Query(sql: old_sessions_sql(), values: []),
+  ], db)
+  match try read_users(at(started, 0))
+    [user] => return Session(key: token, user: user)
+    _      => return WrongLogin
+
+// Klucz to zawsze 32 znaki z `random.token()`, więc o inny tekst nie ma co pytać bazy.
+fn key_user(sql: String, key: String, db: Tcp) -> User | LoggedOut | UserError
+  if len(key) != 32
+    return LoggedOut
+  match try read_users(try postgres.query(sql, [key], db))
+    [user] => return user
+    _      => return LoggedOut
+
+fn attempts(rows: postgres.Rows) -> Int | UserError
+  match postgres.json(rows) as List<Attempts> or return BadUserRow
+    [row] => return row.attempts
+    _     => return BadUserRow
+
+// Bez konta skrót jest pusty, a `password_matches` liczy go tak samo długo.
+fn saved_hash(rows: postgres.Rows) -> String | UserError
+  match postgres.json(rows) as List<PasswordRow> or return BadUserRow
+    [row] => return row.password_hash
+    _     => return ""
+
+fn read_users(rows: postgres.Rows) -> List<User> | UserError
+  return postgres.json(rows) as List<User> or return BadUserRow
+
+fn fake_user(user: User, key: String) -> List<postgres.Answer>
+  columns = ["id", "email", "role"]
+  row = [user.id, user.email, user.role]
+  return [
+    postgres.Answer(sql: session_user_sql(), values: [key], columns: columns, rows: [row]),
+    postgres.Answer(sql: ai_user_sql(), values: [key], columns: columns, rows: [row]),
+    postgres.Answer(sql: count_attempt_sql(), values: [user.email], columns: ["attempts"], rows: [[1]]),
+    postgres.Answer(sql: password_sql(), values: [user.email], columns: ["password_hash"], rows: [[fake_hash()]]),
+    postgres.Answer(sql: start_session_sql(), values: [key, user.email, fake_hash()], columns: columns, rows: [row]),
+    postgres.Answer(sql: forget_attempts_sql(), values: [user.email], columns: [], rows: [[]]),
+    postgres.Answer(sql: end_session_sql(), values: [key], columns: [], rows: [[]]),
+    postgres.Answer(sql: save_ai_key_sql(), values: [user.id, key], columns: [], rows: [[]]),
+    postgres.Answer(sql: delete_ai_key_sql(), values: [user.id], columns: [], rows: [[]]),
+    postgres.Answer(sql: save_user_sql(), values: [user.email, fake_hash(), user.role], columns: columns, rows: [row]),
+    postgres.Answer(sql: end_sessions_sql(), values: [user.email], columns: [], rows: [[]]),
+    postgres.Answer(sql: end_ai_key_sql(), values: [user.email], columns: [], rows: [[]]),
+    postgres.Answer(sql: delete_user_sql(), values: [user.email], columns: columns, rows: [row]),
+  ]
+
+// Skrót hasła `correct horse battery` z tokenem `abcdefghijklmnopqrstuvwxyz234567`. Jest gotowy,
+// bo liczenie go przy każdym zapytaniu trwałoby 0,1 s.
+fn fake_hash() -> String
+  return "$scrypt$ln=14,r=8,p=5$abcdefghijklmnopqrstuvwxyz234567$x6PXGFt3T2kctxcovqW+/qI3ErqD+7z7f21O9Sx9asY"
+
+fn tables_sql() -> List<String>
+  return [
+    "create table if not exists soweb_users (id bigint generated always as identity primary key, email text not null unique, password_hash text not null, role text not null)",
+    "create table if not exists soweb_sessions (key_hash bytea primary key, user_id bigint not null references soweb_users on delete cascade, expires_at timestamptz not null)",
+    "create table if not exists soweb_ai_keys (user_id bigint primary key references soweb_users on delete cascade, key_hash bytea not null unique)",
+    "create table if not exists soweb_login_attempts (email text primary key, attempts bigint not null, since timestamptz not null)",
+  ]
+
+fn save_user_sql() -> String
+  return "insert into soweb_users (email, password_hash, role) values ($1, $2, $3) on conflict (email) do update set password_hash = excluded.password_hash, role = excluded.role returning id, email, role"
+
+fn delete_user_sql() -> String
+  return "delete from soweb_users where email = $1 returning id, email, role"
+
+fn end_sessions_sql() -> String
+  return "delete from soweb_sessions where user_id = (select id from soweb_users where email = $1)"
+
+fn end_ai_key_sql() -> String
+  return "delete from soweb_ai_keys where user_id = (select id from soweb_users where email = $1)"
+
+fn password_sql() -> String
+  return "select password_hash from soweb_users where email = $1"
+
+// Liczy próby od pierwszej, a po 15 minutach zaczyna od nowa.
+fn count_attempt_sql() -> String
+  return "insert into soweb_login_attempts as a (email, attempts, since) values ($1, 1, now()) on conflict (email) do update set attempts = case when a.since < now() - interval '15 minutes' then 1 else a.attempts + 1 end, since = case when a.since < now() - interval '15 minutes' then now() else a.since end returning attempts"
+
+fn forget_attempts_sql() -> String
+  return "delete from soweb_login_attempts where email = $1 or since < now() - interval '15 minutes'"
+
+fn start_session_sql() -> String
+  return "with started as (insert into soweb_sessions (key_hash, user_id, expires_at) select sha256(convert_to($1, 'UTF8')), id, now() + interval '30 days' from soweb_users where email = $2 and password_hash = $3 returning user_id) select id, email, role from soweb_users where id = (select user_id from started)"
+
+fn old_sessions_sql() -> String
+  return "delete from soweb_sessions where expires_at < now()"
+
+fn end_session_sql() -> String
+  return "delete from soweb_sessions where key_hash = sha256(convert_to($1, 'UTF8'))"
+
+fn session_user_sql() -> String
+  return "select u.id, u.email, u.role from soweb_sessions s join soweb_users u on u.id = s.user_id where s.key_hash = sha256(convert_to($1, 'UTF8')) and s.expires_at > now()"
+
+fn ai_user_sql() -> String
+  return "select u.id, u.email, u.role from soweb_ai_keys k join soweb_users u on u.id = k.user_id where k.key_hash = sha256(convert_to($1, 'UTF8'))"
+
+fn save_ai_key_sql() -> String
+  return "insert into soweb_ai_keys (user_id, key_hash) values ($1, sha256(convert_to($2, 'UTF8'))) on conflict (user_id) do update set key_hash = excluded.key_hash"
+
+fn delete_ai_key_sql() -> String
+  return "delete from soweb_ai_keys where user_id = $1"

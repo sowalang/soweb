@@ -1,4 +1,4 @@
-desc Framework webowy. Na razie jest serwer MCP: AI szuka i proponuje akcje, a człowiek je zatwierdza.
+desc Framework webowy. Na razie jest logowanie i serwer MCP: AI szuka i proponuje akcje, a zatwierdza je zalogowana osoba.
 
 type McpServer
   desc Tak aplikacja przedstawia się AI. `instructions` AI czyta, zanim użyje narzędzia.
@@ -77,3 +77,80 @@ type McpProblem
   data: Map<String, Json> | NoField
 
 type Json = NoValue | Bool | Int | Float | String | Map<String, Json> | List<Json>
+
+type User
+  desc Osoba, która ma konto. Role wymyśla aplikacja, np. `Editor`, a biblioteka tylko je zapisuje.
+  id: UserId
+  email: UserEmail
+  role: String
+
+type UserId      = Int(value > 0)
+type UserEmail   = String(len(value) <= 200 && valid_email(value))
+  desc Wielkość liter nie ma znaczenia: w bazie są małe.
+type NewPassword = String(len(value) >= 15 && len(value) <= 200)
+
+type UserError = TcpError | postgres.QueryFailed | BadUserRow
+  desc Zawiodła baza. `BadUserRow`: w tabeli stoi coś innego, niż zapisała biblioteka.
+
+type UserTables = UserTablesReady
+
+fn create_user_tables(db: Tcp) -> UserTablesReady | UserError
+  desc Tworzy tabele `soweb_users`, `soweb_sessions`, `soweb_ai_keys` i `soweb_login_attempts`, jeśli ich nie ma.
+
+fn save_user(email: UserEmail, password: NewPassword, role: String, token: String, db: Tcp) -> User | UserError
+  desc
+    Zakłada konto albo zmienia hasło i rolę istniejącego. Po zmianie trzeba zalogować się od nowa
+    i zrobić nowy klucz dla AI. `token` to `random.token()`.
+
+fn delete_user(email: String, db: Tcp) -> User | NoUser | UserError
+  desc Usuwa konto. Zalogowana osoba od razu traci dostęp, a jej AI też.
+
+type UserMissing = NoUser
+
+type LoginForm
+  desc Pola formularza logowania dokładnie tak, jak je wpisano.
+  email: String
+  password: String
+
+type Session
+  desc `key` trafia do ciasteczka, a w bazie jest tylko jego skrót. Sesja trwa 30 dni.
+  key: String
+  user: User
+
+type LoginRefusal = WrongLogin | TooManyLogins
+  desc
+    `WrongLogin` nie mówi, czy zły jest adres, czy hasło. `TooManyLogins`: to już ponad 10 prób
+    w ciągu 15 minut dla tego adresu, więc nie pomoże nawet dobre hasło.
+
+fn log_in(form: LoginForm, token: String, db: Tcp) -> Session | WrongLogin | TooManyLogins | UserError
+  desc Sprawdza hasło i zaczyna sesję. `token` to `random.token()` i zostaje kluczem sesji.
+
+fn log_out(key: String | NoField, db: Tcp) -> LoggedOut | UserError
+  desc Kończy jedną sesję. Inne przeglądarki tej osoby zostają zalogowane.
+
+fn session_user(key: String | NoField, db: Tcp) -> User | LoggedOut | UserError
+  desc Kto wysłał żądanie z tym kluczem w ciasteczku.
+  example session_user(NoField, db) == LoggedOut
+
+type NoSession = LoggedOut
+
+fn save_ai_key(id: UserId, token: String, db: Tcp) -> AiKeySaved | UserError
+  desc
+    Od teraz AI, które poda `token`, działa w imieniu tej osoby. Poprzedni klucz przestaje działać.
+    `token` to `random.token()`. W bazie jest tylko jego skrót, więc pokazać go można tylko raz.
+
+fn delete_ai_key(id: UserId, db: Tcp) -> AiKeyDeleted | UserError
+
+type AiKeyChange = AiKeySaved | AiKeyDeleted
+
+fn ai_user(authorization: String | NoField, db: Tcp) -> User | LoggedOut | UserError
+  desc W czyim imieniu działa AI, które wysłało ten nagłówek: `Bearer` i klucz. Klucz sesji tu nie pasuje.
+  example ai_user(NoField, db) == LoggedOut
+
+type FakeUser
+  desc Osoba w atrapie bazy. `key` to jej klucz sesji i klucz dla AI, a hasło to zawsze `correct horse battery`.
+  user: User
+  key: String
+
+fn fake_users(users: List<FakeUser>) -> List<postgres.Answer>
+  desc Odpowiedzi dla `postgres.fake`, żeby w `sowa test` te osoby mogły się zalogować i wylogować.

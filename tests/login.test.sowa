@@ -1,0 +1,61 @@
+test Dobre hasło zaczyna sesję, a wielkość liter w adresie nie ma znaczenia
+  log_in(LoginForm(email: " Jan@Firma.PL ", password: password()), random.token(), db) == Session(key: first_token(), user: jan())
+  session_user(first_token(), db) == jan()
+
+test Złe hasło i brak konta wyglądają tak samo
+  log_in(LoginForm(email: "jan@firma.pl", password: "correct horse"), random.token(), db) == WrongLogin
+  log_in(LoginForm(email: "nikt@firma.pl", password: password()), random.token(), db) == WrongLogin
+  log_in(LoginForm(email: "nikt@firma.pl", password: ""), random.token(), db) == WrongLogin
+
+test Przy jedenastej próbie nie pomaga nawet dobre hasło
+  log_in(LoginForm(email: "zbyt@firma.pl", password: password()), random.token(), db) == TooManyLogins
+
+test Gdy hasło zmieniło się w trakcie logowania, sesja nie powstaje
+  log_in(LoginForm(email: "zmiana@firma.pl", password: password()), first_token(), db) == WrongLogin
+
+test Tekst, który nie może być adresem albo hasłem, nie trafia do bazy
+  log_in(LoginForm(email: "", password: password()), random.token(), db) == WrongLogin
+  log_in(LoginForm(email: "jan", password: password()), random.token(), db) == WrongLogin
+  log_in(LoginForm(email: "ktos@firma.pl", password: long_text(201)), random.token(), db) == WrongLogin
+  log_in(LoginForm(email: "ktos@firma.pl", password: long_text(200)), random.token(), db) is postgres.QueryFailed
+
+test Bez ważnego klucza nikt nie jest zalogowany
+  session_user(ola_key(), db) == ola()
+  session_user(NoField, db) == LoggedOut
+  session_user("", db) == LoggedOut
+  session_user("abc", db) == LoggedOut
+  session_user(old_key(), db) == LoggedOut
+
+test Awaria bazy i zepsuty wiersz to nie to samo co brak sesji
+  session_user("dddddddddddddddddddddddddddddddd", db) is postgres.QueryFailed
+  session_user(broken_key(), db) == BadUserRow
+
+test Wylogowanie bez sesji też się udaje
+  log_out(NoField, db) == LoggedOut
+  log_out(ola_key(), db) == LoggedOut
+  log_out(old_key(), db) is postgres.QueryFailed
+
+test AI podaje klucz w nagłówku Authorization
+  ai_user("Bearer " + ola_key(), db) == ola()
+  ai_user(NoField, db) == LoggedOut
+  ai_user(ola_key(), db) == LoggedOut
+  ai_user("Basic " + ola_key(), db) == LoggedOut
+  ai_user("Bearer ", db) == LoggedOut
+  ai_user("Bearer " + ola_key() + "a", db) == LoggedOut
+
+test Klucz dla AI można zrobić i usunąć
+  save_ai_key(1, random.token(), db) == AiKeySaved
+  save_ai_key(1, old_key(), db) is postgres.QueryFailed
+  delete_ai_key(1, db) == AiKeyDeleted
+  delete_ai_key(3, db) is postgres.QueryFailed
+
+test Tabele można tworzyć wiele razy
+  create_user_tables(db) == UserTablesReady
+  create_user_tables(db) == UserTablesReady
+
+test Konto zakłada się z rolą, a adres zapisuje małymi literami
+  save_user("Jan@Firma.pl", password(), "Editor", "abcdefghijklmnopqrstuvwxyz234567", db) == jan()
+
+test Usunąć można tylko istniejące konto
+  delete_user(" Ola@firma.pl", db) == ola()
+  delete_user("nikt@firma.pl", db) == NoUser
