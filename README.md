@@ -24,18 +24,37 @@ fn ai_server() -> soweb.McpServer
   ])
 ```
 
-a treść żądania `POST /mcp` oddaje bibliotece:
+W swoim `Request` podaje nagłówki, które każe sprawdzić MCP:
 
 ```
-match soweb.read_mcp(req.body, ai_server())
+type Request
+  method: Method
+  path: String
+  body: String
+  headers: soweb.McpHeaders
+```
+
+a żądanie `POST /mcp` oddaje bibliotece. Na inne metody odpowiada `MethodNotAllowed(allow: [Post])`, czyli 405:
+
+```
+match soweb.read_mcp_post(req.body, req.headers, ai_server())
   soweb.McpReply r  => return Ok(body: r)
-  soweb.McpError e  => return BadRequest(body: e)
   soweb.ToolCall c  => return use_tool(c, db)
+  soweb.FromWebPage => return Forbidden(body: "Ten adres jest dla programów AI, a nie dla stron.")
+  soweb.McpError e  =>
+    if soweb.unknown_method(e)
+      return NotFound(body: e)
+    return BadRequest(body: e)
 ```
 
 - `McpReply`: biblioteka odpowiedziała sama, bo AI pytało o serwer albo o listę narzędzi.
-- `McpError`: prośba była spoza protokołu. Gdy `unknown_method(e)` to prawda, MCP wymaga kodu 404 zamiast 400.
 - `ToolCall`: AI chce użyć narzędzia. Biblioteka sprawdziła tylko jego nazwę, a pola z `arguments` czyta i sprawdza aplikacja. Odpowiada przez `tool_result`, `tool_refusal` albo `tool_failure`.
+- `FromWebPage`: żądanie wysłała strona w przeglądarce. Serwer Sowy sam odrzuca strony spod innego adresu, a biblioteka także tę, która udaje, że jej adres to Twój komputer.
+- `McpError`: prośba była spoza protokołu albo nagłówki mówią co innego niż treść.
+
+Gdy aplikacja potrzebuje też innych nagłówków, ma własny typ `Headers` i przekazuje z niego cztery pola: `soweb.McpHeaders(origin: req.headers.origin, …)`. Sama treść bez HTTP, np. z wejścia programu, idzie przez `read_mcp`.
+
+Potrzebna jest Sowa z [nagłówkami w `Request`](https://github.com/sowalang/sowa/blob/main/docs/design.md#nagłówki-i-ciasteczka).
 
 Wszystko, co biblioteka udostępnia, stoi w [src/soweb.sowa](src/soweb.sowa). Kod jest w [impl/](impl/), a testy w [tests/](tests/). Biblioteka ma same czyste funkcje: nie czyta plików, nie łączy się z siecią ani z bazą.
 
@@ -43,7 +62,8 @@ Wszystko, co biblioteka udostępnia, stoi w [src/soweb.sowa](src/soweb.sowa). Ko
 
 - **Biblioteka nie pilnuje, czy aplikacja dotrzymuje słowa.** `OnlyProposes` to informacja dla AI. Czy narzędzie naprawdę tylko proponuje, widać w kodzie aplikacji.
 - **Tylko MCP 2026-07-28.** Starsze programy, które zaczynają od `initialize`, dostaną błąd z numerem tej wersji. Z samego protokołu są tylko narzędzia, bez zasobów, promptów i powiadomień.
-- **Serwer tylko na własnym komputerze.** MCP wymaga sprawdzania nagłówka `Origin` i kodu 405 na `GET /mcp`, a program w Sowie nie widzi jeszcze nagłówków i nie ma takiej odpowiedzi. Z tego samego powodu nie ma logowania.
+- **Serwer tylko na własnym komputerze.** Nie ma jeszcze logowania, więc pod publicznym adresem narzędzi mógłby użyć każdy.
+- **Strony w przeglądarce nie mają dostępu**, także te z pola `cors`. Aplikacja, która chce jakąś wpuścić, sama sprawdza `origin` i przekazuje `NoField`.
 - **Wszystkie pola narzędzia są wymagane**, a typy pól to tekst i liczba całkowita.
 
 ## Zmiany w bibliotece

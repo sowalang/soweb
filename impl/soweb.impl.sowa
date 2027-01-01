@@ -7,9 +7,74 @@ type ToolParams
   name: String
   arguments: Map<String, Json>
 
+type HeadersCheck = HeadersMatch
+
 fn read_mcp(body: String, server: McpServer) -> ToolCall | McpReply | McpError
+  return checked(try read_request(body), server)
+
+fn read_mcp_post(body: String, headers: McpHeaders, server: McpServer) -> ToolCall | McpReply | McpError | FromWebPage
+  if headers.origin != NoField
+    return FromWebPage
+  req = try read_request(body)
+  match check_headers(headers, req)
+    HeadersMatch => return checked(req, server)
+    String name  => return mcp_error(req.id, -32020, "Header mismatch: " + name + " is missing or differs from the body. This server supports MCP 2026-07-28", NoField)
+
+fn read_request(body: String) -> McpRequest | McpError
   message = body as Map<String, Json> or return mcp_error(NoField, -32700, "Parse error: the body must be a JSON object", NoField)
-  req = to_json(message) as McpRequest or return mcp_error(NoField, -32600, "Invalid request: id, method and params are required", NoField)
+  return to_json(message) as McpRequest or return mcp_error(NoField, -32600, "Invalid request: id, method and params are required", NoField)
+
+// Zwraca nazwę nagłówka, którego brakuje albo który mówi co innego niż treść.
+fn check_headers(headers: McpHeaders, req: McpRequest) -> HeadersMatch | String
+  if not repeats(headers.mcp_protocol_version, protocol(req.params))
+    return "MCP-Protocol-Version"
+  if headers.mcp_method != req.method
+    return "Mcp-Method"
+  if req.method == "tools/call" && not repeats(headers.mcp_name, text_at(req.params, "name"))
+    return "Mcp-Name"
+  return HeadersMatch
+
+// Gdy pola brakuje w treści, powie o tym dokładniej {checked} albo {call_tool}.
+fn repeats(header: String | NoField, field: String | NoKey) -> Bool
+  match header
+    NoField     => return false
+    String text =>
+      match field
+        NoKey        => return true
+        String value =>
+          if starts_with(text, "=?base64?")
+            return text == "=?base64?" + base64(to_bytes(value)) + "?="
+          return text == value
+
+fn text_at(map: Map<String, Json>, key: String) -> String | NoKey
+  match get(map, key)
+    String text => return text
+    _ => return NoKey
+
+fn base64(b: Bytes) -> String
+  letters = chars("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/")
+  var out = ""
+  var i = 0
+  while i < len(b)
+    n = byte(b, i) * 65536 + byte(b, i + 1) * 256 + byte(b, i + 2)
+    out = out + at(letters, shift_right(n, 18)) + at(letters, bit_and(shift_right(n, 12), 63))
+    if i + 1 < len(b)
+      out = out + at(letters, bit_and(shift_right(n, 6), 63))
+    else
+      out = out + "="
+    if i + 2 < len(b)
+      out = out + at(letters, bit_and(n, 63))
+    else
+      out = out + "="
+    i = i + 3
+  return out
+
+fn byte(b: Bytes, i: Int) -> Int
+  if i < len(b)
+    return at(b, i)
+  return 0
+
+fn checked(req: McpRequest, server: McpServer) -> ToolCall | McpReply | McpError
   match protocol(req.params)
     "2026-07-28" => return answer(req, server)
     String other => return wrong_version(req.id, other)

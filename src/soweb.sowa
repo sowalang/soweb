@@ -30,6 +30,22 @@ fn read_mcp(body: String, server: McpServer) -> ToolCall | McpReply | McpError
     Czyta prośbę w protokole MCP 2026-07-28. Na pytania o serwer i o narzędzia odpowiada od razu.
     Wykonanie {ToolCall} należy do aplikacji.
 
+fn read_mcp_post(body: String, headers: McpHeaders, server: McpServer) -> ToolCall | McpReply | McpError | FromWebPage
+  desc Czyta żądanie HTTP tak jak {read_mcp}, a do tego sprawdza, czy nagłówki zgadzają się z treścią.
+  example read_mcp_post("{}", McpHeaders(origin: "https://example.com", mcp_protocol_version: NoField, mcp_method: NoField, mcp_name: NoField), McpServer(name: "sklep", version: "1.0.0", instructions: "", tools: [])) == FromWebPage
+
+type McpHeaders
+  desc Nagłówki, które każe sprawdzić MCP. Aplikacja wpisuje ten typ jako `headers` w swoim `Request`.
+  origin: String | NoField
+  mcp_protocol_version: String | NoField
+  mcp_method: String | NoField
+  mcp_name: String | NoField
+
+type McpRefusal = FromWebPage
+  desc
+    Żądanie ma `origin`, więc wysłała je strona w przeglądarce. Odpowiedź ma mieć kod HTTP 403.
+    Inaczej każda otwarta strona mogłaby użyć narzędzi na komputerze użytkownika.
+
 fn tool_result(call: ToolCall, text: String, server: McpServer) -> McpReply
   desc Wynik narzędzia, który przeczyta AI.
 
@@ -41,7 +57,7 @@ fn tool_failure(call: ToolCall, text: String) -> McpError
   example to_json(tool_failure(ToolCall(id: 7, tool: "find", arguments: "{}"), "Baza nie działa.")) == "{\"jsonrpc\":\"2.0\",\"id\":7,\"error\":{\"code\":-32603,\"message\":\"Baza nie działa.\"}}"
 
 fn unknown_method(error: McpError) -> Bool
-  desc Czy odpowiedź ma mieć kod HTTP 404. Pozostałe błędy z {read_mcp} mają 400.
+  desc Czy odpowiedź ma mieć kod HTTP 404. Pozostałe błędy z {read_mcp} i {read_mcp_post} mają 400.
 
 type McpId = Int | String
 

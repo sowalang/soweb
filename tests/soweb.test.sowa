@@ -53,3 +53,55 @@ test Kod 404 jest tylko dla nieznanej metody
   unknown_method(unknown) == true
   broken = read_mcp("to nie json", shop()) as McpError or return false
   unknown_method(broken) == false
+
+// Żądanie HTTP, jakie wysyła Claude: treść jak w {ask} i nagłówki, które ją powtarzają.
+fn post(headers: McpHeaders, method: String, fields: String) -> String
+  meta = "\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientCapabilities\":{}}"
+  return to_json(read_mcp_post("{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"" + method + "\",\"params\":{" + fields + meta + "}}", headers, shop()))
+
+fn headers_of(method: String, name: String | NoField) -> McpHeaders
+  return McpHeaders(origin: NoField, mcp_protocol_version: "2026-07-28", mcp_method: method, mcp_name: name)
+
+test Żądanie z pasującymi nagłówkami daje to samo co sama treść
+  post(headers_of("server/discover", NoField), "server/discover", "") == ask("server/discover", "")
+  post(headers_of("tools/list", NoField), "tools/list", "") == ask("tools/list", "")
+  post(headers_of("resources/list", NoField), "resources/list", "") == ask("resources/list", "")
+  search = "\"name\":\"find\",\"arguments\":{\"search\":\"sowa\"},"
+  post(headers_of("tools/call", "find"), "tools/call", search) == ask("tools/call", search)
+
+test Brak nagłówka albo inna wartość niż w treści to błąd -32020
+  good = headers_of("tools/call", "find")
+  find = "\"name\":\"find\",\"arguments\":{},"
+  post(good with mcp_name: NoField, "tools/call", find) == "{\"jsonrpc\":\"2.0\",\"id\":7,\"error\":{\"code\":-32020,\"message\":\"Header mismatch: Mcp-Name is missing or differs from the body. This server supports MCP 2026-07-28\"}}"
+  contains(post(good with mcp_name: "rename", "tools/call", find), "-32020,\"message\":\"Header mismatch: Mcp-Name ") == true
+  contains(post(good with mcp_name: "Find", "tools/call", find), "-32020,\"message\":\"Header mismatch: Mcp-Name ") == true
+  contains(post(good with mcp_method: NoField, "tools/call", find), "-32020,\"message\":\"Header mismatch: Mcp-Method ") == true
+  contains(post(good with mcp_method: "tools/list", "tools/call", find), "-32020,\"message\":\"Header mismatch: Mcp-Method ") == true
+  contains(post(good with mcp_protocol_version: NoField, "tools/call", find), "-32020,\"message\":\"Header mismatch: MCP-Protocol-Version ") == true
+  contains(post(good with mcp_protocol_version: "2025-11-25", "tools/call", find), "-32020,\"message\":\"Header mismatch: MCP-Protocol-Version ") == true
+
+// Czy nagłówek z base64 pasuje do narzędzia o tej nazwie.
+fn header_fits(encoded: String, name: String) -> Bool
+  answer = post(headers_of("tools/call", "=?base64?" + encoded + "?="), "tools/call", "\"name\":\"" + name + "\",\"arguments\":{},")
+  return contains(answer, "Unknown tool: " + name)
+
+test Nazwa narzędzia z polskimi literami przychodzi w nagłówku jako base64
+  header_fits("xbzDs8WCdw==", "żółw") == true
+  header_fits("xbzDsw==", "żó") == true
+  header_fits("xYJvxZs=", "łoś") == true
+  header_fits("YWI/", "ab?") == true
+  header_fits("xYJvxZs=", "los") == false
+  header_fits("", "łoś") == false
+
+test Błąd w treści jest opisany dokładnie także wtedy, gdy nagłówki są dobre
+  contains(post(headers_of("tools/call", "find"), "tools/call", ""), "\"code\":-32602,\"message\":\"Invalid params") == true
+  contains(to_json(read_mcp_post("to nie json", headers_of("tools/list", NoField), shop())), "-32700") == true
+  contains(to_json(read_mcp_post("{\"id\":1,\"method\":\"tools/list\",\"params\":{}}", headers_of("tools/list", NoField), shop())), "\"code\":-32602,\"message\":\"params._meta must have") == true
+
+test Nieobsługiwana wersja w nagłówku i w treści dostaje listę obsługiwanych
+  body = "{\"id\":1,\"method\":\"tools/list\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2030-01-01\",\"io.modelcontextprotocol/clientCapabilities\":{}}}}"
+  contains(to_json(read_mcp_post(body, headers_of("tools/list", NoField) with mcp_protocol_version: "2030-01-01", shop())), "-32022") == true
+
+test Strona w przeglądarce nie użyje narzędzi, nawet z dobrymi nagłówkami
+  for site in ["https://example.com", "http://localhost:7777", "null"]
+    post(headers_of("tools/list", NoField) with origin: site, "tools/list", "") == to_json(FromWebPage)
