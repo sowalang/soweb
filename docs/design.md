@@ -42,8 +42,6 @@ Przy nowej funkcji w soweb trzeba sprawdzić:
 
 Przykład to logowanie. Aplikacja ma własną tabelę osób, sama zapisuje sesję w bazie i sama mówi, kto może zatwierdzać. Hasło sprawdza przez `password_matches`, a klucz sesji robi przez `random.token()`.
 
-Gotowy moduł z własnymi tabelami może być osobną biblioteką, np. [soweb-accounts](https://github.com/sowalang/soweb-accounts). Aplikacja bierze ją albo nie, a soweb od niej nie zależy.
-
 ## Ekran: HTML i JavaScript
 
 **Stan: plan.** Dziś działa tylko `show` na serwerze.
@@ -144,7 +142,7 @@ Odrzucone:
 
 ## Odrzucone
 
-- **Logowanie z gotowymi tabelami w soweb** ([soweb#2](https://github.com/sowalang/soweb/pull/2)): biblioteka tworzyła `soweb_users` i trzy inne tabele, a długość hasła, czas sesji i limit prób miała wpisane na stałe. Aplikacja, która ma już swoją tabelę osób, nie mogłaby tego użyć.
+- **Logowanie z gotowymi tabelami w soweb** ([soweb#2](https://github.com/sowalang/soweb/pull/2)): biblioteka tworzyła `soweb_users` i trzy inne tabele, a długość hasła, czas sesji i limit prób miała wpisane na stałe. Aplikacja, która ma już swoją tabelę osób, nie mogłaby tego użyć. Osobna biblioteka z takimi tabelami odpada z tego samego powodu.
 - **Turbo, Stimulus i Svelte jako podstawa:** zachowanie strony jest wtedy w plikach, których `sowa check` i `sowa review` nie widzą. Zostają tylko dla starych widżetów.
 - **Całość w WebAssembly:** HTML i JavaScript wystarczają, a program jest mniejszy. Mały ekran próbny w JavaScripcie ma po kompresji 8 KB, a najprostszy program w WASM 220 KB przed kompresją. WASM zostaje dla ciężkich obliczeń.
 - **TypeScript jako język aplikacji:** jego typy znikają po kompilacji, więc dane z formularza i z bazy trzeba sprawdzać osobno. Przydaje się na styku z gotowymi bibliotekami.
