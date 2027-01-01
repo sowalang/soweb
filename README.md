@@ -88,6 +88,8 @@ cp .sowa/libs/soweb-0.0.0/impl/browser/soweb.js impl/public/soweb.js
 sowa build
 ```
 
+Obie kopie wpisz do `.gitignore`, bo powstają przy budowaniu.
+
 - **Zdarzeniem jest zwykły formularz GET pod ten sam adres albo link z `?`,** np. `<a href="?tab=paid">`. Bez JavaScriptu działają tak samo, tylko wczytują stronę. Formularz POST zawsze idzie do serwera.
 - **Ważne elementy mają `id`.** Po nim skrypt poznaje, że to ten sam element, także gdy zmienił miejsce.
 - **Fokus** trafia na element z `autofocus`, gdy ten właśnie się pojawił.
