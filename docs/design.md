@@ -23,6 +23,27 @@ Aplikacja składa się z trzech rodzajów funkcji, a sygnatura mówi, gdzie dzia
 
 `Action` to zwykły typ z wariantami, który wymienia wszystko, co da się zmienić. Z jednej definicji mają powstać formularz, API i narzędzia dla modeli, z tymi samymi warunkami.
 
+## soweb daje funkcje, a aplikacja decyduje
+
+soweb to zestaw funkcji, z których aplikacja składa swój program. Nie narzuca tabel, ról ani zasad, bo każda aplikacja ma inne, a duży system ma je już od dawna.
+
+| Należy do soweb | Należy do aplikacji |
+|---|---|
+| funkcje, które przydadzą się każdej aplikacji, np. czytanie prośby w protokole MCP | tabele, kolumny i zapytania SQL |
+| to, co ustala standard, np. kody błędów MCP | role i to, co komu wolno |
+| sprawdzenie danych, które aplikacja poda | liczby: długość hasła, czas sesji, limit prób |
+| | teksty dla człowieka, adresy stron i odpowiedzi HTTP |
+
+Przy nowej funkcji w soweb trzeba sprawdzić:
+
+- **Dane dostaje w parametrach i zwraca wynik.** Nie czyta bazy i niczego w niej nie zapisuje, więc nie ma `Tcp`.
+- **Nie ma w niej nazwy tabeli, roli ani limitu.** Gdy limit jest potrzebny, podaje go aplikacja.
+- **Nie powtarza tego, co umie już Sowa**, np. `password_hash`, `password_matches` i `random.token()`.
+
+Przykład to logowanie. Aplikacja ma własną tabelę osób, sama zapisuje sesję w bazie i sama mówi, kto może zatwierdzać. Hasło sprawdza przez `password_matches`, a klucz sesji robi przez `random.token()`.
+
+Gotowy moduł z własnymi tabelami może być osobną biblioteką, np. [soweb-accounts](https://github.com/sowalang/soweb-accounts). Aplikacja bierze ją albo nie, a soweb od niej nie zależy.
+
 ## Ekran: HTML i JavaScript
 
 **Stan: plan.** Dziś działa tylko `show` na serwerze.
@@ -123,6 +144,7 @@ Odrzucone:
 
 ## Odrzucone
 
+- **Logowanie z gotowymi tabelami w soweb** ([soweb#2](https://github.com/sowalang/soweb/pull/2)): biblioteka tworzyła `soweb_users` i trzy inne tabele, a długość hasła, czas sesji i limit prób miała wpisane na stałe. Aplikacja, która ma już swoją tabelę osób, nie mogłaby tego użyć.
 - **Turbo, Stimulus i Svelte jako podstawa:** zachowanie strony jest wtedy w plikach, których `sowa check` i `sowa review` nie widzą. Zostają tylko dla starych widżetów.
 - **Całość w WebAssembly:** HTML i JavaScript wystarczają, a program jest mniejszy. Mały ekran próbny w JavaScripcie ma po kompresji 8 KB, a najprostszy program w WASM 220 KB przed kompresją. WASM zostaje dla ciężkich obliczeń.
 - **TypeScript jako język aplikacji:** jego typy znikają po kompilacji, więc dane z formularza i z bazy trzeba sprawdzać osobno. Przydaje się na styku z gotowymi bibliotekami.
@@ -130,8 +152,8 @@ Odrzucone:
 
 ## Następne kroki
 
-1. Logowanie, żeby było wiadomo, kto zatwierdza. Ciasteczka Sowa już ma, a brakuje hashowania haseł.
+1. Logowanie w `clients`, na jego własnych tabelach, żeby było wiadomo, kto zatwierdza. Do soweb trafi z niego tylko to, co [przyda się każdej aplikacji](#soweb-daje-funkcje-a-aplikacja-decyduje).
 2. Filtrowanie listy w przeglądarce bez pytania serwera.
 3. Formularz i narzędzia dla AI z jednego typu. Dziś opisuje się je osobno.
 
-Dwa pierwsze zależą od zmian w samym języku. Ich lista jest w [rationale-2027.md](https://github.com/sowalang/sowa/blob/main/docs/rationale-2027.md) Sowy.
+Drugi zależy od zmiany w samym języku. Lista takich zmian jest w [rationale-2027.md](https://github.com/sowalang/sowa/blob/main/docs/rationale-2027.md) Sowy.

@@ -10,6 +10,8 @@ sowa add https://github.com/sowalang/soweb
 
 Cała działająca aplikacja jest w [soweb-examples/clients](https://github.com/sowalang/soweb-examples/tree/main/clients).
 
+**soweb daje funkcje, a aplikacja decyduje.** Tabele, role, zasady haseł i teksty na stronach należą do aplikacji, a soweb ich nie narzuca. Dokładny podział jest w [docs/design.md](docs/design.md#soweb-daje-funkcje-a-aplikacja-decyduje).
+
 ## Serwer MCP
 
 Aplikacja opisuje swoje narzędzia zwykłymi danymi:
