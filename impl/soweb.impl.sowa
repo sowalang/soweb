@@ -51,36 +51,13 @@ fn repeats(header: String | NoField, field: String | NoKey) -> Bool
         NoKey        => return true
         String value =>
           if starts_with(text, "=?base64?")
-            return text == "=?base64?" + base64(to_bytes(value)) + "?="
+            return text == "=?base64?" + crypto.base64(to_bytes(value)) + "?="
           return text == value
 
 fn text_at(map: Map<String, Json>, key: String) -> String | NoKey
   match get(map, key)
     String text => return text
     _ => return NoKey
-
-fn base64(b: Bytes) -> String
-  letters = chars("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/")
-  var out = ""
-  var i = 0
-  while i < len(b)
-    n = byte(b, i) * 65536 + byte(b, i + 1) * 256 + byte(b, i + 2)
-    out = out + at(letters, shift_right(n, 18)) + at(letters, bit_and(shift_right(n, 12), 63))
-    if i + 1 < len(b)
-      out = out + at(letters, bit_and(shift_right(n, 6), 63))
-    else
-      out = out + "="
-    if i + 2 < len(b)
-      out = out + at(letters, bit_and(n, 63))
-    else
-      out = out + "="
-    i = i + 3
-  return out
-
-fn byte(b: Bytes, i: Int) -> Int
-  if i < len(b)
-    return at(b, i)
-  return 0
 
 fn checked(req: McpRequest, server: McpServer) -> ToolCall | McpReply | McpError
   match protocol(req.params)
