@@ -3,4 +3,4 @@
 name = "soweb"
 
 [libraries]
-crypto = { git = "https://github.com/sowalang/crypto", version = "0.1.0", commit = "8ad40abceb2ecacfbe2c2bea42a6b63f9125c190", hash = "sha384-1e1d5611d824bc816a471725537396d3237e451b92afc8dd3d8da1cbf5afde51b887172ee7e7cbea14a3fe3f6458fd0a" }
+crypto = { git = "https://github.com/sowalang/crypto", version = "0.2.0", commit = "40001b869a8f5b49ca54a37e5ea16266a8a206cc", hash = "sha384-ba4ad78893f2baf29f26950e235e4d880023432649436f5e5dc3dc8115254a9b6c8354bbdfb01e3ab8b3145830ca0047" }
