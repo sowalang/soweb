@@ -18,7 +18,7 @@ Framework webowy, w którym aplikację pisze głównie agent, a człowiek zatwie
 Aplikacja składa się z trzech rodzajów funkcji, a sygnatura mówi, gdzie działają:
 
 - `show(screen) -> Html` jest czysta. Działa na serwerze, a później też w przeglądarce.
-- `change(screen, event) -> Screen` jest czysta. Działa w przeglądarce.
+- `change(screen, query) -> Answer` jest czysta. Działa w przeglądarce.
 - `perform(action, db) -> …` ma uprawnienia, więc działa tylko na serwerze.
 
 `Action` to zwykły typ z wariantami, który wymienia wszystko, co da się zmienić. Z jednej definicji mają powstać formularz, API i narzędzia dla modeli, z tymi samymi warunkami.
@@ -31,21 +31,38 @@ Nikt nie pisze osobno HTML-a i JavaScriptu. Ekran to dane i czyste funkcje, a re
 
 ```
 fn show(screen: Screen, person: Person) -> Html      // bez uprawnień: serwer i przeglądarka
-fn change(screen: Screen, event: Event) -> Screen    // bez uprawnień: przeglądarka
+fn change(screen: Screen, query: String) -> Answer   // bez uprawnień: przeglądarka
 fn perform(action: Action, db: Tcp) -> …             // ma bazę: tylko serwer
 ```
 
 - **O miejscu decyduje sygnatura.** Nie ma oznaczeń w rodzaju „use client”. Funkcja z `db` nie może trafić do przeglądarki, bo przeglądarka nie ma czego jej podać.
 - **Pierwsza odpowiedź to gotowy HTML.** Strona działa bez JavaScriptu, a linki i formularze są zwykłe.
 - **JavaScript powstaje tylko dla ekranu, który ma `change`.** Pozostałe go nie dostają.
+- **Zdarzeniem jest zwykły formularz albo link** ([niżej](#zdarzenie-to-formularz-albo-link)). W `html"…"` nie ma nowej składni.
 - **Zmienia się tylko to, co trzeba.** Kompilator już dziś dzieli `html"…"` na stały tekst i wstawione wartości, więc wie, które miejsce strony podmienić. Nie trzeba porównywać całej strony z poprzednią.
 - **AI składa ekran z danych.** Podaje wartość typu `Screen`, a nie HTML, więc nie wstawi własnego skryptu.
 - **Gdy ekran ma `change`, całe `Screen` i `Person` trafiają do przeglądarki**, także pole, którego `show` nie pokazuje. Dlatego `sowa review` ma ostrzegać: „to pole zacznie trafiać do przeglądarki”.
 
+### Zdarzenie to formularz albo link
+
+```
+type Answer = Screen | AskServer
+
+fn change(screen: Screen, query: String) -> Answer
+```
+
+Gdy ktoś pisze w polu formularza, który prowadzi pod ten sam adres, albo klika link z `?`, przeglądarka woła `change`. `query` to ten sam tekst, który dostałby serwer, np. `q=kow`, i czyta się go tak samo: `query as SearchForm`.
+
+- **`screen` to zawsze ekran, który przysłał serwer**, a nie wynik poprzedniego `change`. Przeglądarka nie ma więc własnego stanu, a skasowanie litery w wyszukiwarce przywraca wiersze.
+- **`AskServer` znaczy „nie mam wszystkich danych”**, np. gdy serwer przysłał tylko pierwszych 100 klientów. Wtedy to samo pytanie idzie do serwera.
+- **Wynik ma być taki sam, jak z serwera.** `change` tylko odpowiada szybciej, więc da się to sprawdzić testem.
+- **Adres zmienia się razem z ekranem.** Działa przycisk „wstecz”, odświeżenie i link wysłany komuś innemu.
+- **Skrótów klawiszowych i przeciągania to nie obejmuje.** Gdy będą potrzebne, można dołożyć zdarzenia w atrybucie.
+
 ### Kolejność prac
 
 1. Płynne przejścia między stronami, w samym CSS. Wczytywanie strony, zanim ktoś kliknie, wymaga zmiany w Sowie (niżej).
-2. JavaScript z czystych funkcji, a na nim filtrowanie listy bez pytania serwera. Test na losowych danych porównuje wynik z przeglądarki i z serwera.
+2. JavaScript z czystych funkcji, a na nim filtrowanie listy bez pytania serwera. Test na losowych danych porównuje wynik z przeglądarki i z serwera. Obecne tłumaczenie Sowy na JavaScript (`--bun`) jest przestarzałe i nie zna m.in. `Map`, `NoValue` ani bibliotek, więc trzeba je odnowić albo napisać od nowa.
 3. Formularz, API i narzędzia dla AI z jednego typu `Action`.
 4. Zmiany na żywo: serwer wysyła fragment strony, gdy dane zmieni ktoś inny.
 
@@ -64,7 +81,6 @@ Przeglądarka, która czegoś nie umie, pokazuje zwykłą stronę.
 
 ### Otwarte pytania
 
-- **Jak w `html"…"` zapisać, że pole wysyła zdarzenie?** To nowa składnia w Sowie.
 - **Jak włączyć wczytywanie przed kliknięciem?** Reguły podaje się w znaczniku `<script>` albo w nagłówku odpowiedzi. `clients` zabrania `<script` na stronie i ma tak zostać, a własnych nagłówków program w Sowie nie ustawia. Mógłby je wysyłać sam serwer.
 - **Jak wysyłać zmiany na żywo?** Serwer Sowy nie ma jeszcze połączeń, które zostają otwarte.
 
@@ -86,6 +102,8 @@ Erlang, na którym stoją LiveView i Hologram, ma dziś dwie przewagi: używa ws
 ### Odrzucone przy ekranie
 
 - **Stan każdej otwartej strony w pamięci serwera, jak w LiveView:** każde kliknięcie czeka wtedy na sieć, a po zerwaniu połączenia ginie to, czego nie ma w adresie, w formularzu ani w bazie.
+- **Nazwa zdarzenia w atrybucie** (`<input name="text" sends="SearchTyped">`): nowy atrybut do nauczenia, a bez JavaScriptu i tak potrzebny jest formularz.
+- **Funkcja w atrybucie, jak w Elmie i Reakcie** (`oninput="{text => SearchTyped(text: text)}"`): najtrudniej to przeczytać, a `Html` przestaje być zwykłym tekstem.
 - **TypeScript jako wynik kompilacji:** typy sprawdziła już Sowa. Pliki `.d.ts` mają sens tylko dla starych widżetów.
 
 ## AI proponuje, człowiek zatwierdza
