@@ -2,13 +2,13 @@
 
 Framework webowy w języku [Sowa](https://github.com/sowalang/sowa). Aplikację pisze w nim głównie agent, a człowiek zatwierdza krótką specyfikację z `src/`.
 
-**Wersje 0.x są próbne.** Na razie są dwie części: serwer MCP, przez który AI szuka danych i proponuje zmiany, a zatwierdza je człowiek, oraz ekran, który zmienia się w przeglądarce bez wczytywania strony. Funkcje i typy mogą się zmienić w każdej wersji. Co ma być dalej i dlaczego tak, mówi [docs/design.md](docs/design.md).
+**Wersje 0.x są próbne.** Na razie są trzy części: formularz, który wypełnia człowiek albo AI, serwer MCP, przez który AI szuka danych i proponuje zmiany, oraz ekran, który zmienia się w przeglądarce bez wczytywania strony. Funkcje i typy mogą się zmienić w każdej wersji. Co ma być dalej i dlaczego tak, mówi [docs/design.md](docs/design.md).
 
 ```sh
 sowa add https://github.com/sowalang/soweb
 ```
 
-Cała działająca aplikacja jest w [soweb-examples/clients](https://github.com/sowalang/soweb-examples/tree/main/clients).
+Cała działająca aplikacja jest w [soweb-examples/clients](https://github.com/sowalang/soweb-examples/tree/main/clients). Używa jeszcze soweb 0.2.0, czyli bez `Form`.
 
 **soweb daje funkcje, a aplikacja decyduje.** Tabele, role, zasady haseł i teksty na stronach należą do aplikacji, a soweb ich nie narzuca. Dokładny podział jest w [docs/design.md](docs/design.md#soweb-daje-funkcje-a-aplikacja-decyduje).
 
@@ -43,10 +43,11 @@ Nazwa w kodzie to ścieżka do pliku, więc zawsze widać, który otworzyć:
 | `invoice` | typy, warunki i obliczenia, bez uprawnień | `app/models/invoice.rb` |
 | `invoice_store` | zapis i odczyt z bazy; funkcje mają `db: Tcp` | `app/models/invoice.rb` |
 | `invoice_controller` | co robi każdy adres: z żądania robi odpowiedź | `app/controllers/invoices_controller.rb` |
+| `invoice_actions` | co da się zmienić, tak samo dla człowieka i AI: [formularze](#formularz-dla-człowieka-i-ai) i ich odczyt | |
 | `invoice_view` | HTML, bez uprawnień | `app/views/invoices/` |
 | `invoice_pdf` | dokument PDF, bez uprawnień | |
 | `invoice_form`, `invoice_form_view` | [ekran w przeglądarce](#ekran-w-przeglądarce): `change` i `show` | |
-| `routes` | `handle` z listą wszystkich adresów | `config/routes.rb` |
+| `routes` | `handle` z listą wszystkich adresów, a gdy jest ich więcej, także [typ `Route`](docs/design.md#adresy) | `config/routes.rb` |
 | `web` | `Request`, `Response` i wspólne strony błędów | `ApplicationController` |
 | `store` | tabele i błędy bazy | `db/schema.rb` |
 | `layout_view` | wspólna ramka strony | `app/views/layouts/` |
@@ -67,17 +68,69 @@ Te nazwy działają w Sowie nowszej niż 0.3.2 ([PR](https://github.com/sowalang
 
 Ten układ to umowa, której soweb nie sprawdza. Czy plik trzyma się swojej roli, widać w sygnaturach: funkcja z `_view` nie ma `db`, więc nie sięgnie do bazy. Cała aplikacja w tym układzie to [invoice_form](https://github.com/sowalang/soweb-examples/tree/main/invoice_form). Dlaczego tak, mówi [docs/design.md](docs/design.md#pliki-nazywają-się-tak-samo-w-każdej-aplikacji).
 
+## Formularz dla człowieka i AI
+
+Jeden opis daje pola na stronie, narzędzie dla AI i sprawdzanie tego, co przyszło:
+
+```
+fn client_form(cities: List<soweb.Option>) -> soweb.Form
+  city = soweb.Choice(groups: [soweb.Group(label: "", options: cities)])
+  return soweb.Form(name: "add_client", title: "Dodaj klienta", about: "Proponuje nowego klienta.", fields: [
+    soweb.Field(name: "name", label: "Nazwa", hint: "Pełna nazwa firmy", kind: soweb.Line(max: 200), required: true),
+    soweb.Field(name: "city", label: "Miasto", hint: "", kind: city, required: true),
+    soweb.Field(name: "since", label: "Klient od", hint: "", kind: soweb.Day, required: false),
+  ])
+```
+
+`label` czyta człowiek, a `hint` AI. Gdy `hint` jest pusty, AI dostaje `label`.
+
+**Na stronie** `form_fields` wstawia pola, a znacznik `<form>`, przycisk i adres pisze aplikacja:
+
+```
+html"
+  <form method="post" action="/clients">
+    {soweb.form_fields(client_form(cities), data, messages)}
+    <button>Dodaj</button>
+  </form>
+  "
+```
+
+`data` to wartości początkowe: `""`, część adresu po `?`, formularz, który wrócił z błędem, albo JSON od AI.
+
+**Odczyt** jest jeden dla człowieka i dla AI. Aplikacja ma własny typ z polami, a `read_form` oddaje JSON, który na pewno do niego pasuje:
+
+```
+type ClientFields
+  name: String
+  city: String
+  since: Date | NoValue
+
+match soweb.read_form(client_form(cities), req.body)
+  soweb.WrongFields w => …                    // `w.problems` mówi, które pole i co jest źle
+  String fields       => add(fields as ClientFields)
+```
+
+- **Teksty błędów pisze aplikacja:** zamienia `FieldProblem` na zdanie i podaje je do `form_fields` jako `Message`, a AI przez `tool_refusal`.
+- **Puste pole** to w wyniku `null`, czyli `NoValue`. Spacje z początku i z końca znikają.
+- **Pole, którego nie ma w formularzu, to błąd,** więc AI dowie się o literówce.
+- **`Id` jest na stronie ukryte.** Pokaż obok, czego dotyczy, np. nazwę klienta, którego ktoś usuwa.
+- **`name` formularza może stać w adresie,** np. `/actions/add_client`. Dozwolone są litery bez polskich znaków, cyfry, `_` i `-`.
+- **Grupa bez opcji jest na liście wyszarzona.** W jej nazwie napisz dlaczego. AI jej nie widzi.
+- **Dla CSS:** każde pole leży w `<div data-field='nazwa'>`, a komunikat ma klasę `error`.
+
+Gdy AI wypełni formularz, aplikacja zapisuje jego nazwę i dane. Propozycja to wtedy ten sam formularz, otwarty z tymi danymi: człowiek może je poprawić, zanim go wyśle.
+
 ## Serwer MCP
 
-Aplikacja opisuje swoje narzędzia zwykłymi danymi:
+Narzędzie to formularz i informacja, co robi:
 
 ```
 fn ai_server() -> soweb.McpServer
-  search = soweb.TextField(name: "search", description: "Część nazwy")
-  id = soweb.IntField(name: "id", description: "Numer z find_clients", min: 1)
+  search = soweb.Field(name: "search", label: "Szukaj", hint: "Część nazwy", kind: soweb.Line(max: 100), required: false)
+  find = soweb.Form(name: "find_clients", title: "Znajdź klientów", about: "Szuka klientów.", fields: [search])
   return soweb.McpServer(name: "clients", version: "1.0.0", instructions: "Zmiany zatwierdza człowiek.", tools: [
-    soweb.Tool(name: "find_clients", description: "Szuka klientów.", fields: [search], effect: soweb.OnlyReads),
-    soweb.Tool(name: "delete_client", description: "Proponuje usunięcie klienta.", fields: [id], effect: soweb.OnlyProposes),
+    soweb.Tool(form: find, effect: soweb.OnlyReads),
+    soweb.Tool(form: client_form(cities()), effect: soweb.OnlyProposes),
   ])
 ```
 
@@ -105,7 +158,7 @@ match soweb.read_mcp_post(req.body, req.headers, ai_server())
 ```
 
 - `McpReply`: biblioteka odpowiedziała sama, bo AI pytało o serwer albo o listę narzędzi.
-- `ToolCall`: AI chce użyć narzędzia. Biblioteka sprawdziła tylko jego nazwę, a pola z `arguments` czyta i sprawdza aplikacja. Odpowiada przez `tool_result`, `tool_refusal` albo `tool_failure`.
+- `ToolCall`: AI chce użyć narzędzia. Biblioteka sprawdziła tylko jego nazwę, a pola z `arguments` czyta aplikacja przez `read_form`. Odpowiada przez `tool_result`, `tool_refusal` albo `tool_failure`.
 - `FromWebPage`: żądanie wysłała strona w przeglądarce. Serwer Sowy sam odrzuca strony spod innego adresu, a biblioteka także tę, która udaje, że jej adres to Twój komputer.
 - `McpError`: prośba była spoza protokołu albo nagłówki mówią co innego niż treść.
 
@@ -157,6 +210,12 @@ Potrzebna jest Sowa z [`--target js`](https://github.com/sowalang/sowa/blob/main
 
 Wszystko, co biblioteka udostępnia, stoi w [src/soweb.sowa](src/soweb.sowa). Kod jest w [impl/](impl/), a testy w [tests/](tests/). Biblioteka ma same czyste funkcje: nie czyta plików, nie łączy się z siecią ani z bazą. Wyjątkiem jest [impl/browser/soweb.js](impl/browser/soweb.js), czyli zwykły JavaScript: uprawnienia Sowy go nie ograniczają. Pyta tylko serwer, z którego przyszła strona.
 
+## Ograniczenia formularza
+
+- **Limity powtarzają się w dwóch miejscach:** w `Form` i w typie aplikacji. Gdy typ jest ostrzejszy, `as` przerwie program. Napisz test, który odczyta pełny formularz z najdłuższym tekstem.
+- **Pola nie mogą zależeć od siebie,** np. lista miast od wybranego kraju.
+- **Nie ma plików, pól wielokrotnego wyboru ani kwot.**
+
 ## Ograniczenia ekranu w przeglądarce
 
 - **Całe `Screen` widać w źródle strony,** także pole, którego `show` nie pokazuje. Nie wkładaj tam niczego, czego ta osoba nie ma zobaczyć.
@@ -169,9 +228,9 @@ Wszystko, co biblioteka udostępnia, stoi w [src/soweb.sowa](src/soweb.sowa). Ko
 
 - **Biblioteka nie pilnuje, czy aplikacja dotrzymuje słowa.** `OnlyProposes` to informacja dla AI. Czy narzędzie naprawdę tylko proponuje, widać w kodzie aplikacji.
 - **Tylko MCP 2026-07-28.** Starsze programy, które zaczynają od `initialize`, dostaną błąd z numerem tej wersji. Z samego protokołu są tylko narzędzia, bez zasobów, promptów i powiadomień.
-- **Serwer tylko na własnym komputerze.** Nie ma jeszcze logowania, więc pod publicznym adresem narzędzi mógłby użyć każdy.
+- **Kto pyta, sprawdza aplikacja,** np. po kluczu z nagłówka `authorization`, zanim zawoła `read_mcp_post`. Bez tego narzędzi może użyć każdy, kto zna adres.
+- **Listę narzędzi AI może pamiętać 5 minut,** ale tylko dla tej samej osoby. Opcje w `Choice` mogą więc być chwilę nieaktualne, a `read_form` sprawdza je od nowa.
 - **Strony w przeglądarce nie mają dostępu**, także te z pola `cors`. Aplikacja, która chce jakąś wpuścić, sama sprawdza `origin` i przekazuje `NoField`.
-- **Wszystkie pola narzędzia są wymagane**, a typy pól to tekst i liczba całkowita.
 
 ## Zmiany w bibliotece
 

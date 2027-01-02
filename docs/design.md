@@ -1,6 +1,6 @@
 # Kierunek soweb
 
-Stan na 2027-01-01: jest serwer MCP, ekran w przeglądarce (`browser_screen`) i jedna aplikacja, [clients](https://github.com/sowalang/soweb-examples/tree/main/clients). Reszta tego opisu to plan.
+Stan na 2027-01-02: jest formularz dla człowieka i AI, serwer MCP, ekran w przeglądarce (`browser_screen`) i jedna aplikacja, [clients](https://github.com/sowalang/soweb-examples/tree/main/clients). Reszta tego opisu to plan.
 
 ## Cel
 
@@ -21,7 +21,7 @@ Aplikacja składa się z trzech rodzajów funkcji, a sygnatura mówi, gdzie dzia
 - `change(screen, query) -> Answer` jest czysta. Działa w przeglądarce.
 - `perform(action, db) -> …` ma uprawnienia, więc działa tylko na serwerze.
 
-`Action` to zwykły typ z wariantami, który wymienia wszystko, co da się zmienić. Z jednej definicji mają powstać formularz, API i narzędzia dla modeli, z tymi samymi warunkami.
+`Action` to zwykły typ z wariantami, który wymienia wszystko, co da się zmienić. Każdy wariant ma jeden formularz (`soweb.Form`). Powstają z niego pola na stronie, narzędzie dla AI i sprawdzanie danych ([jak użyć](../README.md#formularz-dla-człowieka-i-ai)). Z formularza na `Action` zamienia go czysta funkcja aplikacji.
 
 ## soweb daje funkcje, a aplikacja decyduje
 
@@ -56,6 +56,33 @@ Odrzucone:
 - **Katalog na każdą rzecz, np. `src/invoice/`:** nazwa katalogu zajmuje nazwę zmiennej `invoice`, a duża aplikacja miałaby setki katalogów. W dziale zmienna jest wolna, ale nazwy są jeszcze dłuższe: `billing.invoice.store.find`.
 - **Liczba mnoga w kontrolerach, jak `invoices_controller` w Rails:** trzeba pamiętać, która nazwa jest w której liczbie, a pliki faktury przestają stać obok siebie.
 - **Sprawdzanie układu przez soweb:** biblioteka nie czyta plików, a mała aplikacja w jednym pliku też jest w porządku.
+
+## Adresy
+
+Adresy to zwykły typ i dwie czyste funkcje w `routes.sowa`, obok `handle`. soweb niczego tu nie dodaje:
+
+```
+type Route = Index | ShowClient(id: ClientId) | SendAction(name: soweb.FormName)
+
+fn route(method: Method, path: String) -> Route | UnknownPath
+  example route(Get, "/clients/12") == ShowClient(id: 12)
+
+fn address(target: Route) -> String(starts_with(value, "/"))
+  property route(Get, address(target)) == target || route(Post, address(target)) == target
+```
+
+- **Nowa trasa bez obsługi albo bez adresu to błąd kompilacji,** bo `match` musi objąć wszystkie warianty.
+- **Link to `address(ShowClient(id: client.id))`,** więc nie da się w nim zrobić literówki ani pominąć numeru. `property` sprawdza, że każdy adres prowadzi tam, skąd powstał.
+- **Strony dla zalogowanych mogą być osobnym typem,** np. `PersonRoute`. W `src/` widać wtedy, co jest otwarte dla każdego.
+- **Warunek na tekst w adresie musi mieć `^` i `$`:** `matches(value, "^[a-z-]+$")`. Bez nich `matches` szuka wzorca także w środku tekstu.
+
+Odrzucone:
+
+- **Osobny plik tras z własnym językiem, jak `routes.rb`:** to druga składnia do nauczenia, a kompilator nie wie, czy każda trasa ma obsługę.
+- **Skrót na siedem typowych tras, jak `resources :clients`:** w przeglądzie nie widać, które adresy naprawdę istnieją.
+- **Osobna funkcja na każdy adres, jak `client_path`:** o nowej trasie bez takiej funkcji nikt by nie przypomniał.
+
+Otwarte: adres wpisany w HTML ręcznie (`href="/client/12"`) nie jest sprawdzany.
 
 ## Ekran: HTML i JavaScript
 
@@ -97,7 +124,7 @@ Gdy ktoś pisze w polu formularza, który prowadzi pod ten sam adres, albo klika
 
 1. Płynne przejścia między stronami, w samym CSS. Wczytywanie strony, zanim ktoś kliknie, wymaga zmiany w Sowie (niżej).
 2. ~~JavaScript z czystych funkcji, a na nim filtrowanie listy bez pytania serwera.~~ Zrobione: `sowa build --target js` i `browser_screen`.
-3. Formularz, API i narzędzia dla AI z jednego typu `Action`.
+3. ~~Formularz i narzędzie dla AI z jednego opisu.~~ Zrobione: `Form`, `form_fields` i `read_form`. Zwykłego API z tego samego opisu jeszcze nie ma.
 4. Zmiany na żywo: serwer wysyła fragment strony, gdy dane zmieni ktoś inny.
 
 ### Co umieją przeglądarki
@@ -146,7 +173,11 @@ Erlang, na którym stoją LiveView i Hologram, ma dziś dwie przewagi: używa ws
 
 ## AI proponuje, człowiek zatwierdza
 
-Akcję można zapisać i pokazać przed wykonaniem. Aplikacja zamienia prośbę od AI na wartość, która oznacza tylko szukanie albo propozycję, a robi to czysta funkcja, czyli bez dostępu do bazy. Propozycja leży w bazie jako `Action`, a po zatwierdzeniu wykonuje ją ta sama funkcja `perform`, co formularz ze strony.
+AI wypełnia ten sam formularz co człowiek, a wysyła go zawsze człowiek. Propozycja to nazwa formularza i jego dane, które czekają w bazie aplikacji. Strona propozycji to ten sam formularz, otwarty z tymi danymi.
+
+- **Nie ma osobnego kodu zatwierdzania.** Dane sprawdza i zapisuje ta sama droga, co przy zwykłym formularzu, także drugi raz, przy wysłaniu. Gdy coś się w tym czasie zmieniło, człowiek widzi zwykły błąd formularza.
+- **Człowiek może poprawić propozycję,** zanim ją wyśle, zamiast odrzucać ją i prosić AI jeszcze raz.
+- **Prawa są prawami człowieka,** bo to on wysyła formularz.
 
 Nagłówki żądania sprawdza biblioteka, bo MCP każe porównać je z treścią, a treść i tak czyta ona. Dostaje je jako dane, więc dalej nie ma żadnych uprawnień.
 
@@ -154,10 +185,27 @@ Odrzucone:
 
 - **AI wykonuje akcję od razu, a o zgodę pyta jej program:** wtedy o tym, czy człowiek coś zobaczy, decyduje ustawienie tego programu, a nie aplikacja.
 - **Starsze MCP z `initialize` i sesją:** wersja 2026-07-28 nie ma sesji, więc każda prośba to zwykłe żądanie `POST` i serwer niczego nie pamięta. Claude Code 2.1.358 już jej używa.
+- **Propozycja jako `Action` z osobnym przyciskiem „Zatwierdź”:** tak robi dziś `clients`. Potrzebna jest druga strona z podglądem i osobna obsługa danych, które się zestarzały, a człowiek nie może niczego poprawić.
 - **Propozycja jako gotowy SQL albo opis słowami:** człowiek zatwierdzałby coś innego, niż program potem wykona.
 - **Lista dozwolonych stron w `McpServer`:** Claude Code nie podaje `Origin`, a strony, która używa MCP prosto z przeglądarki, żadna aplikacja jeszcze nie ma. Dlatego każde żądanie z `Origin` jest odrzucane.
 - **Nagłówki jako nowy parametr `read_mcp`:** MCP działa też bez HTTP, przez wejście i wyjście programu, a tam nagłówków nie ma.
 - **Gotowa odpowiedź HTTP z biblioteki:** typ `Response` należy do aplikacji, a z jej `match` widać, jaki kod dostanie AI.
+
+## Formularz
+
+`Form` to zwykłe dane, a nie typ Sowy, bo lista do wyboru zależy od osoby i od bazy.
+
+Jedna nazwa łączy formularz, adres i narzędzie AI: `add_client` to `Form.name`, `/actions/add_client` i narzędzie w MCP. Dlatego `FormName` przyjmuje tylko znaki, które mogą stać w adresie.
+
+Odrzucone:
+
+- **Cały `<form>` z biblioteki:** adres, przycisk i „Anuluj” są w każdej aplikacji inne, więc funkcja miałaby parametr na każdą z tych rzeczy.
+- **Teksty błędów w soweb:** to teksty dla człowieka, w jego języku i o jego danych. Biblioteka mówi tylko, które pole i co jest źle.
+- **Wynik `read_form` jako mapa pól:** aplikacja czytałaby każde pole osobno i osobno zamieniała tekst na datę. JSON czyta jedno `as`, od razu do jej typu.
+- **Osobne typy pól dla AI** (dawne `TextField` i `IntField`): to samo pole było opisane dwa razy, a o zmianie w jednym miejscu łatwo zapomnieć w drugim.
+- **Opcje jako `oneOf` z nazwą każdej z nich w schemacie narzędzia:** `enum` rozumie każdy program AI, a nazwy stoją w opisie pola.
+
+Otwarte: **opis pól z typu Sowy.** Długość tekstu i to, czy pole jest obowiązkowe, zna już typ, np. `String(len(value) <= 200)`, a dziś trzeba je powtórzyć w `Form`. Mógłby je podać kompilator, ale to zmiana w języku.
 
 ## Odrzucone
 
@@ -170,4 +218,5 @@ Odrzucone:
 ## Następne kroki
 
 1. Logowanie w `clients`, na jego własnych tabelach, żeby było wiadomo, kto zatwierdza. Do soweb trafi z niego tylko to, co [przyda się każdej aplikacji](#soweb-daje-funkcje-a-aplikacja-decyduje).
-2. Formularz i narzędzia dla AI z jednego typu. Dziś opisuje się je osobno.
+2. `clients` na `Form`. Dziś ma osobno formularz, narzędzia i stronę zatwierdzania.
+3. Zapytania SQL sprawdzane z tabelami przy `sowa check`. Dziś o literówce w kolumnie program dowiaduje się dopiero od bazy.
