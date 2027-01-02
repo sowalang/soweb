@@ -60,7 +60,6 @@ Nazwa w kodzie to ścieżka do pliku, więc zawsze widać, który otworzyć:
 - **Kod w `impl/` i testy w `tests/` mają tę samą nazwę co plik w `src/`.**
 - **Plik powstaje dopiero, gdy jest potrzebny.** Produkt bez własnych stron nie ma `product_view` ani `product_controller`.
 - **Wprost w `src/` leży to, co wspólne:** `routes`, `web`, `store`, `layout_view`, `main`. Tych nazw używa się wszędzie bez przedrostka.
-- **Ekran w przeglądarce też leży wprost w `src/`,** bo `soweb.js` szuka `change` i `show` bez nazwy działu.
 - **Duży dział może mieć podkatalog:** funkcja `total` z `src/billing/reports/sales.sowa` to `billing.reports.sales.total`.
 - **Mała aplikacja nie potrzebuje działów.** Wtedy te same pliki leżą wprost w `src/`.
 
@@ -184,10 +183,15 @@ Potrzebna jest Sowa z [nagłówkami w `Request`](https://github.com/sowalang/sow
 Lista może się filtrować po każdej literze, a zakładki przełączać od razu, bez czekania na serwer i bez pisania JavaScriptu. Aplikacja ma w `src/` dwie funkcje bez uprawnień:
 
 ```
-type Answer = Screen | AskServer
+// src/crm/client_list.sowa
+type Answer = ClientList | AskServer
 
-fn show(screen: Screen) -> Html
-fn change(screen: Screen, query: String) -> Answer
+fn change(list: ClientList, query: String) -> Answer
+```
+
+```
+// src/crm/client_list_view.sowa
+fn show(list: crm.ClientList) -> Html
 ```
 
 `change` dostaje ostatni ekran z serwera i pola formularza, zapisane tak jak w adresie, np. `q=kow`. Oddaje nowy ekran albo `AskServer`, gdy przeglądarka nie ma wszystkich danych. Wtedy to samo pytanie idzie do serwera.
@@ -198,20 +202,22 @@ Ekran wstawia na stronę jedna funkcja:
 html"
   <!doctype html>
   <title>Klienci</title>
-  {soweb.browser_screen(to_json(screen), show(screen), soweb.Scripts(app: "/app.js", soweb: "/soweb.js"))}
+  {soweb.browser_screen("crm.client_list", to_json(list), crm.client_list_view.show(list), soweb.Scripts(app: "/app.js", soweb: "/soweb.js"))}
   "
 ```
+
+Pierwszy parametr to nazwa pliku z `change`, taka jak w kodzie. Funkcji `show` skrypt szuka w pliku z końcówką `_view`. Takich ekranów aplikacja może mieć wiele, każdy w swoim dziale. Dla pliku wprost w `src/` nazwa to po prostu `client_list`.
 
 `Scripts` to adresy dwóch plików, których potrzebuje przeglądarka: funkcji aplikacji i części soweb. Gdzie leżą i jak się nazywają, decyduje aplikacja. Najprościej trzymać je w katalogu `static` serwera. Jest wbudowany w program, więc pliki kopiuje się przed ostatnim budowaniem. W miejsce `0.0.0` wpisz wersję soweb z `sowa.toml`:
 
 ```sh
-sowa build --target js --only change,show
+sowa build --target js --only crm.client_list.change,crm.client_list_view.show
 cp .sowa/app.js impl/public/app.js
 cp .sowa/libs/soweb-0.0.0/impl/browser/soweb.js impl/public/soweb.js
 sowa build
 ```
 
-Obie kopie wpisz do `.gitignore`, bo powstają przy budowaniu.
+Obie kopie wpisz do `.gitignore`, bo powstają przy budowaniu. Przy kilku ekranach wypisz po `--only` funkcje wszystkich. Dla ekranu wprost w `src/` wystarczy `change,show`.
 
 - **Zdarzeniem jest zwykły formularz GET pod ten sam adres albo link z `?`,** np. `<a href="?tab=paid">`. Bez JavaScriptu działają tak samo, tylko wczytują stronę. Formularz POST zawsze idzie do serwera.
 - **Ważne elementy mają `id`.** Po nim skrypt poznaje, że to ten sam element, także gdy zmienił miejsce.
@@ -231,9 +237,10 @@ Wszystko, co biblioteka udostępnia, stoi w [src/soweb.sowa](src/soweb.sowa). Ko
 
 ## Ograniczenia ekranu w przeglądarce
 
-- **Całe `Screen` widać w źródle strony,** także pole, którego `show` nie pokazuje. Nie wkładaj tam niczego, czego ta osoba nie ma zobaczyć.
+- **Całe dane ekranu, tu `ClientList`, widać w źródle strony,** także pole, którego `show` nie pokazuje. Nie wkładaj tam niczego, czego ta osoba nie ma zobaczyć.
 - **Biblioteka nie sprawdza, czy `change` daje to samo, co serwer.** Porównaj je testem w aplikacji.
 - **Jeden ekran na stronie,** a `show` ma jeden parametr.
+- **Literówki w nazwie ekranu Sowa nie znajdzie.** Strona działa wtedy jak bez JavaScriptu, a `soweb.js` pisze w konsoli przeglądarki, której funkcji brakuje.
 - **`soweb.js` sprawdzony jest tylko w Chromium.** Testy w [tests/](tests/) go nie uruchamiają.
 - **Po zmianie wersji soweb trzeba skopiować `soweb.js` jeszcze raz.** Sowa tego nie przypomni.
 
