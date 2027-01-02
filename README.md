@@ -12,6 +12,61 @@ Cała działająca aplikacja jest w [soweb-examples/clients](https://github.com/
 
 **soweb daje funkcje, a aplikacja decyduje.** Tabele, role, zasady haseł i teksty na stronach należą do aplikacji, a soweb ich nie narzuca. Dokładny podział jest w [docs/design.md](docs/design.md#soweb-daje-funkcje-a-aplikacja-decyduje).
 
+## Gdzie co leży
+
+W każdej aplikacji na soweb pliki nazywają się tak samo, więc od razu wiadomo, który otworzyć. Katalog to dział firmy, a rodzaj pliku stoi w jego nazwie. Dzięki temu wszystko o fakturze leży obok siebie:
+
+```
+src/
+  routes.sowa                adresy
+  billing/
+    invoice.sowa             typy i zasady
+    invoice_store.sowa       zapis i odczyt z bazy
+    invoice_controller.sowa  co robi każdy adres
+    invoice_view.sowa        HTML
+  crm/
+    client.sowa
+    client_store.sowa
+```
+
+Nazwa w kodzie to ścieżka do pliku, więc zawsze widać, który otworzyć:
+
+| W kodzie | Gdzie to jest |
+| --- | --- |
+| `billing.invoice_store.find(id, db)` | funkcja `find` w `src/billing/invoice_store.sowa` |
+| `billing.Invoice` | typ `Invoice` w `src/billing/invoice.sowa`; typ, który nazywa się jak plik, go nie powtarza |
+| `billing.invoice.NoInvoice` | inny typ z tego samego pliku |
+| `find(id, db)` | funkcja z tego samego pliku albo z pliku wprost w `src/` |
+
+| Plik | Co w nim jest | W Rails |
+| --- | --- | --- |
+| `invoice` | typy, warunki i obliczenia, bez uprawnień | `app/models/invoice.rb` |
+| `invoice_store` | zapis i odczyt z bazy; funkcje mają `db: Tcp` | `app/models/invoice.rb` |
+| `invoice_controller` | co robi każdy adres: z żądania robi odpowiedź | `app/controllers/invoices_controller.rb` |
+| `invoice_view` | HTML, bez uprawnień | `app/views/invoices/` |
+| `invoice_pdf` | dokument PDF, bez uprawnień | |
+| `invoice_form`, `invoice_form_view` | [ekran w przeglądarce](#ekran-w-przeglądarce): `change` i `show` | |
+| `routes` | `handle` z listą wszystkich adresów | `config/routes.rb` |
+| `web` | `Request`, `Response` i wspólne strony błędów | `ApplicationController` |
+| `store` | tabele i błędy bazy | `db/schema.rb` |
+| `layout_view` | wspólna ramka strony | `app/views/layouts/` |
+| `main`, `command` | start programu i polecenia z terminala | `bin/`, `lib/tasks/` |
+| `impl/public/` | pliki dla przeglądarki | `public/` |
+
+- **Nazwy są w liczbie pojedynczej,** także kontrolerów.
+- **Funkcja kontrolera zaczyna się od metody HTTP:** `get_invoices`, `get_invoice`, `post_login`.
+- **Funkcja nie powtarza nazwy pliku:** `billing.invoice_store.find`, a nie `billing.invoice_store.find_invoice`.
+- **Kod w `impl/` i testy w `tests/` mają tę samą nazwę co plik w `src/`.**
+- **Plik powstaje dopiero, gdy jest potrzebny.** Produkt bez własnych stron nie ma `product_view` ani `product_controller`.
+- **Wprost w `src/` leży to, co wspólne:** `routes`, `web`, `store`, `layout_view`, `main`. Tych nazw używa się wszędzie bez przedrostka.
+- **Ekran w przeglądarce też leży wprost w `src/`,** bo `soweb.js` szuka `change` i `show` bez nazwy działu.
+- **Duży dział może mieć podkatalog:** funkcja `total` z `src/billing/reports/sales.sowa` to `billing.reports.sales.total`.
+- **Mała aplikacja nie potrzebuje działów.** Wtedy te same pliki leżą wprost w `src/`.
+
+Te nazwy działają w Sowie nowszej niż 0.3.2 ([PR](https://github.com/sowalang/sowa/pull/185)).
+
+Ten układ to umowa, której soweb nie sprawdza. Czy plik trzyma się swojej roli, widać w sygnaturach: funkcja z `_view` nie ma `db`, więc nie sięgnie do bazy. Cała aplikacja w tym układzie to [invoice_form](https://github.com/sowalang/soweb-examples/tree/main/invoice_form). Dlaczego tak, mówi [docs/design.md](docs/design.md#pliki-nazywają-się-tak-samo-w-każdej-aplikacji).
+
 ## Serwer MCP
 
 Aplikacja opisuje swoje narzędzia zwykłymi danymi:
