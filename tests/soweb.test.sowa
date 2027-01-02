@@ -1,24 +1,27 @@
 // Serwer z dwoma narzędziami i prośba, jaką wysyła Claude: metoda, a w `params` pola narzędzia i dane wymagane przez protokół.
 
 fn shop() -> McpServer
-  id = IntField(name: "id", description: "Numer", min: 1)
-  find = Tool(name: "find", description: "Szuka", fields: [TextField(name: "search", description: "Nazwa")], effect: OnlyReads)
-  rename = Tool(name: "rename", description: "Proponuje nazwę", fields: [id, TextField(name: "name", description: "Nowa nazwa")], effect: OnlyProposes)
-  return McpServer(name: "sklep", version: "1.2.0", instructions: "Zmiany zatwierdza człowiek.", tools: [find, rename])
+  id = Field(name: "id", label: "Numer", hint: "", kind: Id, required: true)
+  find = Form(name: "find", title: "Szukaj", about: "Szuka", fields: [line("search", "Nazwa")])
+  rename = Form(name: "rename", title: "Zmień nazwę", about: "Proponuje nazwę", fields: [id, line("name", "Nowa nazwa")])
+  return McpServer(name: "sklep", version: "1.2.0", instructions: "Zmiany zatwierdza człowiek.", tools: [Tool(form: find, effect: OnlyReads), Tool(form: rename, effect: OnlyProposes)])
+
+fn line(name: String, label: String) -> Field
+  return Field(name: name, label: label, hint: "", kind: Line(max: 20), required: true)
 
 fn ask(method: String, fields: String) -> String
   meta = "\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientCapabilities\":{}}"
   return to_json(read_mcp("{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"" + method + "\",\"params\":{" + fields + meta + "}}", shop()))
 
 test Serwer przedstawia się w całości
-  ask("server/discover", "") == "{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"supportedVersions\":[\"2026-07-28\"],\"capabilities\":{\"tools\":{}},\"instructions\":\"Zmiany zatwierdza człowiek.\",\"ttlMs\":300000,\"cacheScope\":\"public\",\"resultType\":\"complete\",\"_meta\":{\"io.modelcontextprotocol/serverInfo\":{\"name\":\"sklep\",\"version\":\"1.2.0\"}}}}"
+  ask("server/discover", "") == "{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"supportedVersions\":[\"2026-07-28\"],\"capabilities\":{\"tools\":{}},\"instructions\":\"Zmiany zatwierdza człowiek.\",\"ttlMs\":300000,\"cacheScope\":\"private\",\"resultType\":\"complete\",\"_meta\":{\"io.modelcontextprotocol/serverInfo\":{\"name\":\"sklep\",\"version\":\"1.2.0\"}}}}"
 
 test Lista narzędzi opisuje pola i mówi, które tylko czyta
   tools = split(ask("tools/list", ""), "\"name\":\"rename\"")
-  contains(at(tools, 0), "{\"name\":\"find\",\"description\":\"Szuka\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"search\":{\"type\":\"string\",\"description\":\"Nazwa\"}},\"required\":[\"search\"]},\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false}}") == true
+  contains(at(tools, 0), "{\"name\":\"find\",\"title\":\"Szukaj\",\"description\":\"Szuka\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"search\":{\"type\":\"string\",\"description\":\"Nazwa\",\"maxLength\":20}},\"required\":[\"search\"],\"additionalProperties\":false},\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false}}") == true
   contains(at(tools, 1), "\"id\":{\"type\":\"integer\",\"description\":\"Numer\",\"minimum\":1}") == true
-  contains(at(tools, 1), "\"required\":[\"id\",\"name\"]},\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false}}") == true
-  contains(at(tools, 1), "\"ttlMs\":300000,\"cacheScope\":\"public\"") == true
+  contains(at(tools, 1), "\"required\":[\"id\",\"name\"],\"additionalProperties\":false},\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":false}}") == true
+  contains(at(tools, 1), "\"ttlMs\":300000,\"cacheScope\":\"private\"") == true
 
 test Użycie narzędzia trafia do aplikacji razem z polami
   ask("tools/call", "\"name\":\"find\",\"arguments\":{\"search\":\"sowa\"},") == to_json(ToolCall(id: 7, tool: "find", arguments: "{\"search\":\"sowa\"}"))

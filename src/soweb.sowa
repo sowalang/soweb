@@ -1,4 +1,66 @@
-desc Framework webowy: serwer MCP, przez który AI proponuje akcje, i ekran, który zmienia się w przeglądarce.
+desc Framework webowy: formularz, który wypełnia człowiek albo AI, serwer MCP dla AI i ekran, który zmienia się w przeglądarce.
+
+type Form
+  desc
+    Jeden opis, z którego powstaje formularz na stronie i narzędzie dla AI. `title` widzi człowiek, np. „Dodaj
+    zadanie”. `name` to nazwa narzędzia, a `about` mówi AI, kiedy go użyć.
+  name: FormName
+  title: String
+  about: String
+  fields: List<Field>
+
+type FormName = String(matches(value, "^[A-Za-z0-9_-]+$"))
+  desc Może stać w adresie, np. `/actions/add_task`.
+
+type Field
+  desc `label` widzi człowiek, a `hint` czyta AI. Gdy `hint` jest pusty, AI czyta `label`.
+  name: String
+  label: String
+  hint: String
+  kind: Kind
+  required: Bool
+
+type Kind = Line(max: Int) | Paragraphs(max: Int) | Number(min: Int) | Day | Choice(groups: List<Group>) | Id
+  desc
+    `max` to liczba znaków. `Id` to numer, który podaje AI, a na stronie jest w ukrytym polu. Człowiek go nie
+    widzi, więc aplikacja musi pokazać obok, czego ten numer dotyczy.
+
+type Group
+  desc Część listy do wyboru, pod wspólnym nagłówkiem `label`. Grupa bez opcji jest na stronie wyszarzona.
+  label: String
+  options: List<Option>
+
+type Option
+  value: String
+  label: String
+
+fn form_fields(form: Form, data: String, messages: List<Message>) -> Html
+  desc
+    Pola do wstawienia w `<form>`. `data` to wartości na początek: wysłany formularz, część adresu po `?` albo
+    JSON od AI. Komunikat stoi przy swoim polu, a gdy takiego pola nie widać, nad wszystkimi.
+  property not contains(to_string(form_fields(form, data, messages)), "<script")
+
+type Message
+  desc Co poprawić w polu `field`. Tekst pisze aplikacja.
+  field: String
+  text: String
+
+fn read_form(form: Form, data: String) -> String | WrongFields
+  desc
+    Sprawdza to, co wysłał człowiek albo AI. Oddaje JSON gotowy do `as`: teksty bez spacji na brzegach, a puste
+    pole jako `null`. Pole, którego nie ma w formularzu, to błąd.
+  example read_form(Form(name: "add", title: "Dodaj", about: "", fields: [Field(name: "count", label: "Ile", hint: "", kind: Number(min: 1), required: true)]), "count=5") == "{\"count\":5}"
+  example read_form(Form(name: "add", title: "Dodaj", about: "", fields: [Field(name: "count", label: "Ile", hint: "", kind: Number(min: 1), required: true)]), "{\"count\":0}") == WrongFields(problems: [FieldProblem(field: "count", problem: TooSmall(min: 1))])
+
+type WrongFields
+  problems: List<FieldProblem>
+
+type FieldProblem
+  field: String
+  problem: Problem
+
+type Problem = Missing | TooLong(max: Int) | NotNumber | TooSmall(min: Int) | NotDay | NotOnList | NotPlain | UnknownField
+  desc `NotPlain`: AI podało listę, obiekt albo `true` zamiast tekstu lub liczby.
 
 fn browser_screen(data: String, body: Html, scripts: Scripts) -> Html
   desc
@@ -20,19 +82,15 @@ type McpServer
   tools: List<Tool>
 
 type Tool
-  name: String
-  description: String
-  fields: List<Field>
+  desc Narzędzie to formularz, który wypełnia AI.
+  form: Form
   effect: Effect
-
-type Field = TextField(name: String, description: String) | IntField(name: String, description: String, min: Int)
-  desc Pole, które AI musi podać.
 
 type Effect = OnlyReads | OnlyProposes
   desc Narzędzie od razu czyta dane albo tylko proponuje zmianę. Zmianę zatwierdza człowiek, więc trzeciego wariantu nie ma.
 
 type ToolCall
-  desc AI chce użyć narzędzia `tool` z listy serwera. `arguments` to JSON z polami, których nikt jeszcze nie sprawdził.
+  desc AI chce użyć narzędzia `tool` z listy serwera. `arguments` to JSON z polami, które sprawdza {read_form}.
   id: McpId
   tool: String
   arguments: String

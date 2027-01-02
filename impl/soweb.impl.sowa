@@ -84,7 +84,7 @@ fn answer(req: McpRequest, server: McpServer) -> ToolCall | McpReply | McpError
 
 fn call_tool(req: McpRequest, server: McpServer) -> ToolCall | McpError
   call = to_json(req.params) as ToolParams or return mcp_error(req.id, -32602, "Invalid params: name and arguments are required", NoField)
-  if not contains(server.tools.map(t => t.name), call.name)
+  if not contains(server.tools.map(t => t.form.name), call.name)
     return mcp_error(req.id, -32602, "Unknown tool: " + call.name, NoField)
   return ToolCall(id: req.id, tool: call.name, arguments: to_json(call.arguments))
 
@@ -125,27 +125,191 @@ fn tool_list(server: McpServer) -> Map<String, Json>
   return cached(set(empty_map(), "tools", server.tools.map(t => tool_json(t))))
 
 fn tool_json(tool: Tool) -> Json
+  form = tool.form
   hints = set(set(empty_map(), "readOnlyHint", tool.effect == OnlyReads), "destructiveHint", false)
-  about = set(set(empty_map(), "name", tool.name), "description", tool.description)
-  return set(set(about, "inputSchema", schema(tool.fields)), "annotations", hints)
+  about = set(set(set(empty_map(), "name", form.name), "title", form.title), "description", form.about)
+  return set(set(about, "inputSchema", schema(form.fields)), "annotations", hints)
 
 fn schema(fields: List<Field>) -> Json
   var properties = empty_map()
   for f in fields
     properties = set(properties, f.name, field_json(f))
-  return set(set(set(empty_map(), "type", "object"), "properties", properties), "required", fields.map(f => f.name))
+  object = set(set(empty_map(), "type", "object"), "properties", properties)
+  return set(set(object, "required", fields.filter(f => f.required).map(f => f.name)), "additionalProperties", false)
 
 fn field_json(field: Field) -> Json
-  match field
-    TextField f => return described("string", f.description)
-    IntField f  => return set(described("integer", f.description), "minimum", f.min)
+  about = hint_text(field)
+  match field.kind
+    Line k       => return set(described("string", about), "maxLength", k.max)
+    Paragraphs k => return set(described("string", about), "maxLength", k.max)
+    Number k     => return set(described("integer", about), "minimum", k.min)
+    Id           => return set(described("integer", about), "minimum", 1)
+    Day          => return set(described("string", about), "format", "date")
+    Choice k     => return set(described("string", about + ". " + choice_text(k.groups)), "enum", choice_values(k.groups))
+
+fn hint_text(field: Field) -> String
+  if field.hint == ""
+    return field.label
+  return field.hint
+
+// Same kody z `enum` nic AI nie mówią, więc obok są nazwy.
+fn choice_text(groups: List<Group>) -> String
+  var lines = []
+  for g in groups
+    for o in g.options
+      lines = lines + [o.value + " = " + choice_name(g, o)]
+  return join(lines, "; ")
+
+fn choice_name(group: Group, option: Option) -> String
+  if group.label == ""
+    return option.label
+  return group.label + ": " + option.label
+
+fn choice_values(groups: List<Group>) -> List<String>
+  var values = []
+  for g in groups
+    values = values + g.options.map(o => o.value)
+  return values
 
 fn described(kind: String, description: String) -> Map<String, Json>
   return set(set(empty_map(), "type", kind), "description", description)
 
-// Klient może pamiętać odpowiedź przez pięć minut.
+// Klient może pamiętać odpowiedź przez pięć minut, ale tylko dla tej osoby, bo każda może mieć inne narzędzia.
 fn cached(result: Map<String, Json>) -> Map<String, Json>
-  return set(set(result, "ttlMs", 300000), "cacheScope", "public")
+  return set(set(result, "ttlMs", 300000), "cacheScope", "private")
 
 fn set(map: Map<String, Json>, key: String, value: Json) -> Map<String, Json>
   return put(map, key, value)
+
+fn form_fields(form: Form, data: String, messages: List<Message>) -> Html
+  sent = sent_values(data)
+  visible = form.fields.filter(f => f.kind != Id).map(f => f.name)
+  above = messages.filter(m => not contains(visible, m.field)).map(m => html"<p class='error' role='alert'>{m.text}</p>")
+  focused = first_of(visible.filter(name => contains(messages.map(m => m.field), name)) + visible)
+  fields = form.fields.map(f => field_html(f, shown(sent, f.name), messages.filter(m => m.field == f.name), f.name == focused))
+  return html"{above}{fields}"
+
+fn first_of(names: List<String>) -> String
+  if names == []
+    return ""
+  return at(names, 0)
+
+fn field_html(field: Field, value: String, messages: List<Message>, focused: Bool) -> Html
+  if field.kind == Id
+    return html"<input type='hidden' name='{field.name}' value='{value}'>"
+  errors = messages.map(m => html"<p class='error' role='alert'>{m.text}</p>")
+  return html"<div data-field='{field.name}'><label>{field.label} {control(field, value, states(field, messages != [], focused))}</label>{errors}</div>"
+
+fn states(field: Field, wrong: Bool, focused: Bool) -> Html
+  var out = html""
+  if field.required
+    out = html"{out} required"
+  if wrong
+    out = html"{out} aria-invalid='true'"
+  if focused
+    out = html"{out} autofocus"
+  return out
+
+fn control(field: Field, value: String, states: Html) -> Html
+  name = field.name
+  match field.kind
+    Line k       => return html"<input name='{name}' value='{value}' maxlength='{k.max}' autocomplete='off'{states}>"
+    Paragraphs k => return html"<textarea name='{name}' rows='5' maxlength='{k.max}'{states}>{value}</textarea>"
+    Number k     => return html"<input type='number' name='{name}' value='{value}' min='{k.min}'{states}>"
+    Day          => return html"<input type='date' name='{name}' value='{value}'{states}>"
+    Choice k     => return html"<select name='{name}'{states}>{no_choice(field)}{k.groups.map(g => group_html(g, value))}</select>"
+    Id           => return html""
+
+fn no_choice(field: Field) -> Html
+  if field.required
+    return html""
+  return html"<option value=''></option>"
+
+fn group_html(group: Group, chosen: String) -> Html
+  options = group.options.map(o => option_html(o, chosen))
+  if group.label == ""
+    return html"{options}"
+  if options == []
+    return html"<optgroup label='{group.label}' disabled></optgroup>"
+  return html"<optgroup label='{group.label}'>{options}</optgroup>"
+
+fn option_html(option: Option, chosen: String) -> Html
+  if option.value == chosen
+    return html"<option value='{option.value}' selected>{option.label}</option>"
+  return html"<option value='{option.value}'>{option.label}</option>"
+
+fn read_form(form: Form, data: String) -> String | WrongFields
+  sent = sent_values(data)
+  var values = empty_map()
+  var problems = []
+  for field in form.fields
+    match read_field(field, sent)
+      Problem p  => problems = problems + [FieldProblem(field: field.name, problem: p)]
+      Json value => values = set(values, field.name, value)
+  for name in keys(sent)
+    if not contains(form.fields.map(f => f.name), name)
+      problems = problems + [FieldProblem(field: name, problem: UnknownField)]
+  if problems != []
+    return WrongFields(problems: problems)
+  return to_json(values)
+
+fn read_field(field: Field, sent: Map<String, Json>) -> Json | Problem
+  text = plain(get(sent, field.name)) as String or return NotPlain
+  if text == ""
+    if field.required
+      return Missing
+    return NoValue
+  match field.kind
+    Line k       => return fitting(text, k.max)
+    Paragraphs k => return fitting(text, k.max)
+    Number k     => return number(text, k.min)
+    Id           => return number(text, 1)
+    Day          =>
+      if parse_date(text) is NotADate
+        return NotDay
+      return text
+    Choice k     =>
+      if not contains(choice_values(k.groups), text)
+        return NotOnList
+      return text
+
+fn fitting(text: String, max: Int) -> Json | Problem
+  if len(text) > max
+    return TooLong(max: max)
+  return text
+
+fn number(text: String, min: Int) -> Json | Problem
+  n = parse_int(text) as Int or return NotNumber
+  if n < min
+    return TooSmall(min: min)
+  return n
+
+fn shown(sent: Map<String, Json>, name: String) -> String
+  return plain(get(sent, name)) as String or ""
+
+fn plain(value: Json | NoKey) -> String | NotPlain
+  match value
+    NoKey       => return ""
+    NoValue     => return ""
+    Int n       => return to_string(n)
+    String text => return trim(text)
+    _           => return NotPlain
+
+fn sent_values(data: String) -> Map<String, Json>
+  return data as Map<String, Json> or form_values(data)
+
+fn form_values(data: String) -> Map<String, Json>
+  var values = empty_map()
+  for pair in split(data, "&")
+    match split(pair, "=")
+      [name, value] => values = set(values, decoded(name), decoded(value))
+      _             => values = values
+  return values
+
+type OneText
+  text: String
+
+// `%XX` i `+` rozwija `as`. Nową linię przeglądarka wysyła jako `\r\n`, a w `maxlength` liczy ją za jeden znak.
+fn decoded(text: String) -> String
+  one = "text=" + text as OneText or OneText(text: "")
+  return join(split(one.text, "\r\n"), "\n")
