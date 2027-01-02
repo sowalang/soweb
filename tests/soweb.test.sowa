@@ -119,3 +119,11 @@ test Adresy skryptów podaje aplikacja
   contains(page, "<link rel=\"modulepreload\" href=\"/js/clients.7f3a.js\">") == true
   contains(page, "<script type=\"module\" src=\"/js/soweb.0.3.0.js\"></script>") == true
   contains(page, "data-app=\"/js/clients.7f3a.js\"") == true
+
+test Adres, który przeglądarka otworzyłaby na obcej stronie, nie przejdzie
+  for bad in ["//inna.pl", "/\\inna.pl", "/\t/inna.pl", "/\n/inna.pl", "/\r\\inna.pl", "https://inna.pl", "javascript:alert(1)", "clients", ""]
+    (bad as LocalPath or "/login") == "/login"
+
+test Zwykły adres w aplikacji przechodzi bez zmian
+  for good in ["/", "/clients/12", "/?tab=paid", "/#top", "/login?next=//inna.pl", "/a//b"]
+    (good as LocalPath or "/login") == good
