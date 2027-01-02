@@ -153,7 +153,7 @@ match soweb.read_upload(req.body, req.headers.content_type)
 - **Nazwę pliku podaje przeglądarka.** Można ją pokazać na stronie, ale nie zapisuj pod nią pliku, bo ktoś może wpisać `../`.
 - **Całe żądanie może mieć do 1 MB.** Większe serwer odrzuca kodem 413.
 
-`body: Bytes` i `UnsupportedMediaType` działają w Sowie nowszej niż 0.3.5.
+`body: Bytes` i `UnsupportedMediaType` działają od Sowy 0.3.5.
 
 ## Adres w tej samej aplikacji
 
