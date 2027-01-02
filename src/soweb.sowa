@@ -62,7 +62,10 @@ type FieldProblem
 type Problem = Missing | TooLong(max: Int) | NotNumber | TooSmall(min: Int) | NotDay | NotOnList | NotPlain | UnknownField
   desc `NotPlain`: AI podało listę, obiekt albo `true` zamiast tekstu lub liczby.
 
-type LocalPath = String(starts_with(value, "/") && not matches(value, "^/[/\\\\\t\r\n]"))
+type LocalPath = String(
+  starts_with(value, "/") && not starts_with(value, "//") && not starts_with(value, "/\\")
+  && not starts_with(value, "/\t") && not starts_with(value, "/\n") && not starts_with(value, "/\r")
+)
   desc
     Adres w tej samej aplikacji, np. `/clients/12`. Odrzuca też adresy, które zaczynają się od `/`, a przeglądarka
     otworzyłaby je na obcej stronie: `//inna.pl`, `/\inna.pl` i takie, w których po `/` jest tabulator albo nowy wiersz.
