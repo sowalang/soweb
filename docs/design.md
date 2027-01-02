@@ -32,7 +32,7 @@ soweb to zestaw funkcji, z których aplikacja składa swój program. Nie narzuca
 | funkcje, które przydadzą się każdej aplikacji, np. czytanie prośby w protokole MCP | tabele, kolumny i zapytania SQL |
 | to, co ustala standard, np. kody błędów MCP | role i to, co komu wolno |
 | sprawdzenie danych, które aplikacja poda | liczby: długość hasła, czas sesji, limit prób |
-| | teksty dla człowieka, adresy stron i odpowiedzi HTTP |
+| gotowe teksty błędów formularza, które aplikacja może zmienić | pozostałe teksty dla człowieka, adresy stron i odpowiedzi HTTP |
 
 Przy nowej funkcji w soweb trzeba sprawdzić:
 
@@ -201,10 +201,14 @@ Odrzucone:
 
 Jedna nazwa łączy formularz, adres i narzędzie AI: `add_client` to `Form.name`, `/actions/add_client` i narzędzie w MCP. Dlatego `FormName` przyjmuje tylko znaki, które mogą stać w adresie.
 
+**Teksty błędów są w soweb, po polsku i po angielsku** (`problem_text`). Najpierw pisała je każda aplikacja, ale wychodziły z tego wszędzie te same zdania. `read_form` dalej mówi tylko, które pole i co jest źle, więc aplikacja może dać własny tekst, np. dla jednego pola. Trzeci język dopiszemy, gdy będzie potrzebny.
+
 Odrzucone:
 
 - **Cały `<form>` z biblioteki:** adres, przycisk i „Anuluj” są w każdej aplikacji inne, więc funkcja miałaby parametr na każdą z tych rzeczy.
-- **Teksty błędów w soweb:** to teksty dla człowieka, w jego języku i o jego danych. Biblioteka mówi tylko, które pole i co jest źle.
+- **`<input type="number">` dla kwot:** część przeglądarek nie przyjmuje przecinka, a kółko myszy zmienia wpisaną kwotę. Jest zwykłe pole z klawiaturą liczbową w telefonie.
+- **`1,200` jako kwota:** po polsku to 1,20, a po angielsku 1200. Lepiej zapytać człowieka niż zgadnąć.
+- **Niezaznaczona wymagana zgoda jako osobny błąd:** to zwykłe `Missing`, a zdanie o zgodzie pisze aplikacja.
 - **Wynik `read_form` jako mapa pól:** aplikacja czytałaby każde pole osobno i osobno zamieniała tekst na datę. JSON czyta jedno `as`, od razu do jej typu.
 - **Osobne typy pól dla AI** (dawne `TextField` i `IntField`): to samo pole było opisane dwa razy, a o zmianie w jednym miejscu łatwo zapomnieć w drugim.
 - **Opcje jako `oneOf` z nazwą każdej z nich w schemacie narzędzia:** `enum` rozumie każdy program AI, a nazwy stoją w opisie pola.
@@ -222,9 +226,12 @@ Serwer Sowy oddaje programowi treść jako bajty, a na pola i pliki rozkłada j�
 Odrzucone:
 
 - **Gotowe `req.files` w serwerze Sowy:** format formularza byłby wtedy częścią języka, a każda jego zmiana wymagałaby nowego kompilatora.
+- **Pole na plik w narzędziu dla AI:** AI musiałoby przepisać cały plik do wywołania. Dodaje go człowiek, gdy zatwierdza propozycję.
+- **Sprawdzanie rodzaju pliku po treści:** soweb musiałby znać każdy format, a i tak nie powiedziałby, czy plik jest bezpieczny. Sprawdza tylko końcówkę i wielkość.
+- **Kilka plików w jednym `Attachment`:** doszłyby limity na liczbę i na sumę, a na razie nikt tego nie potrzebuje. Działa to przez własny `<input multiple>`.
 - **Plik jako pole w `as`:** zwykły formularz i JSON nie mają plików, więc ten sam typ raz by pasował, a raz nie.
 
-Otwarte: **pole na plik w `Form`** i pliki większe niż 1 MB.
+Otwarte: **pliki większe niż 1 MB.** Tyle przyjmuje dziś serwer Sowy w całym żądaniu.
 
 ## Odrzucone
 
