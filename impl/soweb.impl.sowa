@@ -319,7 +319,7 @@ fn read_upload(body: Bytes, content_type: String | NoField) -> Upload | UploadPr
   if lower(get(header, "") as String or "") != "multipart/form-data"
     return NotUpload
   boundary = get(header, "boundary") as String or return BrokenUpload
-  if boundary == "" || len(to_bytes(boundary)) > 70
+  if not good_boundary(boundary)
     return BrokenUpload
   // Każda granica stoi na początku linii, więc pierwszej też trzeba dać linię przed nią.
   data = to_bytes("\r\n") + body
@@ -345,6 +345,16 @@ fn read_upload(body: Bytes, content_type: String | NoField) -> Upload | UploadPr
         texts = put(texts, part.field, join(split(text, "\r\n"), "\n"))
     i = end + len(border.text)
   return Upload(data: to_json(texts), files: files)
+
+// Znaki i długość według RFC 2046, punkt 5.1.1.
+fn good_boundary(text: String) -> Bool
+  signs = chars(text)
+  if len(signs) == 0 || len(signs) > 70
+    return false
+  for c in signs
+    if not contains("0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'()+_,-./:=? ", c)
+      return false
+  return at(signs, len(signs) - 1) != " "
 
 type Part
   field: String
