@@ -689,11 +689,15 @@ fn pattern(text: String) -> Pattern
 fn find(data: Bytes, wanted: Pattern, from: Int) -> Int | NoMatch
   size = len(wanted.text)
   end = len(data) - size
+  // Ostatni bajt prawie zawsze odrzuca miejsce sam, bez wołania `stands_at`.
+  last = at(wanted.text, size - 1)
+  jumps = wanted.jumps
   var i = from
   while i <= end
-    if stands_at(data, wanted.text, i)
+    sign = at(data, i + size - 1)
+    if sign == last && stands_at(data, wanted.text, i)
       return i
-    i = i + at(wanted.jumps, at(data, i + size - 1))
+    i = i + at(jumps, sign)
   return NoMatch
 
 fn stands_at(data: Bytes, text: Bytes, start: Int) -> Bool
