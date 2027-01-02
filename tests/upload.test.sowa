@@ -81,6 +81,14 @@ test Zła granica to BrokenUpload
   read_upload(to_bytes("--" + long + "--"), "multipart/form-data; boundary=" + long) == Upload(data: "{}", files: [])
   read_upload(to_bytes("--" + long + "x--"), "multipart/form-data; boundary=" + long + "x") == BrokenUpload
 
+test Granica ma tylko znaki, na które pozwala RFC 2046
+  allowed = "'()+_,-./:=? 9zZ"
+  read_upload(to_bytes("--" + allowed + "--"), "multipart/form-data; boundary=\"" + allowed + "\"") == Upload(data: "{}", files: [])
+  read_upload(to_bytes("--a@b--"), "multipart/form-data; boundary=a@b") == BrokenUpload
+  read_upload(to_bytes("--a@b--"), "multipart/form-data; boundary=\"a@b\"") == BrokenUpload
+  read_upload(to_bytes("--ą--"), "multipart/form-data; boundary=ą") == BrokenUpload
+  read_upload(to_bytes("--a --"), "multipart/form-data; boundary=\"a \"") == BrokenUpload
+
 test Urwana treść to BrokenUpload w każdym miejscu
   whole = to_bytes("--b\r\n" + text_part("title", "a") + "\r\n--b\r\n" + file_part("a", "x") + "\r\n--b--")
   cut = [0, 1, 3, 4, 5, 20, 49, 53, 54, 55, 57, 58, 60, 100, 150, len(whole) - 5, len(whole) - 2, len(whole) - 1]
