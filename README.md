@@ -2,7 +2,7 @@
 
 Framework webowy w języku [Sowa](https://github.com/sowalang/sowa). Aplikację pisze w nim głównie agent, a człowiek zatwierdza krótką specyfikację z `src/`.
 
-**Wersje 0.x są próbne.** Na razie są trzy części: formularz, który wypełnia człowiek albo AI, serwer MCP, przez który AI szuka danych i proponuje zmiany, oraz ekran, który zmienia się w przeglądarce bez wczytywania strony. Funkcje i typy mogą się zmienić w każdej wersji. Co ma być dalej i dlaczego tak, mówi [docs/design.md](docs/design.md).
+**Wersje 0.x są próbne.** Na razie są trzy części: formularz, który wypełnia człowiek albo AI, także [z plikami](#formularz-z-plikami), serwer MCP, przez który AI szuka danych i proponuje zmiany, oraz ekran, który zmienia się w przeglądarce bez wczytywania strony. Funkcje i typy mogą się zmienić w każdej wersji. Co ma być dalej i dlaczego tak, mówi [docs/design.md](docs/design.md).
 
 ```sh
 sowa add https://github.com/sowalang/soweb
@@ -118,6 +118,42 @@ match soweb.read_form(client_form(cities), req.body)
 - **Dla CSS:** każde pole leży w `<div data-field='nazwa'>`, a komunikat ma klasę `error`.
 
 Gdy AI wypełni formularz, aplikacja zapisuje jego nazwę i dane. Propozycja to wtedy ten sam formularz, otwarty z tymi danymi: człowiek może je poprawić, zanim go wyśle.
+
+## Formularz z plikami
+
+Gdy formularz ma pole na plik, przeglądarka wysyła go inaczej niż zwykły. `read_upload` rozkłada taką treść na pola i pliki:
+
+```
+html"
+  <form method="post" action="/scans" enctype="multipart/form-data">
+    {soweb.form_fields(scan_form(), data, messages)}
+    <input type="file" name="scan">
+    <button>Dodaj</button>
+  </form>
+  "
+
+type Request
+  method: Method
+  path: String
+  body: Bytes
+  headers: Headers
+
+type Headers
+  content_type: String | NoField
+
+match soweb.read_upload(req.body, req.headers.content_type)
+  soweb.NotUpload     => return UnsupportedMediaType(body: page("To nie jest formularz z plikiem"))
+  soweb.BrokenUpload  => return BadRequest(body: page("Plik nie doszedł w całości"))
+  soweb.Upload upload => return add(soweb.read_form(scan_form(), upload.data), upload.files)
+```
+
+- **`body: Bytes` daje programowi treść bajt w bajt.** Ze zwykłym `body: String` serwer odrzuca plik, który nie jest tekstem. Zwykły formularz czyta się wtedy przez `to_text(req.body)`.
+- **`upload.data` to pola bez plików**, gotowe dla `read_form`.
+- **`upload.files` to lista**, bo jedno pole `<input type="file" multiple>` daje kilka plików. Każdy ma nazwę pola `field` oraz `file` z nazwą i treścią.
+- **Nazwę pliku podaje przeglądarka.** Można ją pokazać na stronie, ale nie zapisuj pod nią pliku, bo ktoś może wpisać `../`.
+- **Całe żądanie może mieć do 1 MB.** Większe serwer odrzuca kodem 413.
+
+`body: Bytes` i `UnsupportedMediaType` działają w Sowie nowszej niż 0.3.5.
 
 ## Adres w tej samej aplikacji
 

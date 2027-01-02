@@ -62,6 +62,30 @@ type FieldProblem
 type Problem = Missing | TooLong(max: Int) | NotNumber | TooSmall(min: Int) | NotDay | NotOnList | NotPlain | UnknownField
   desc `NotPlain`: AI podało listę, obiekt albo `true` zamiast tekstu lub liczby.
 
+fn read_upload(body: Bytes, content_type: String | NoField) -> Upload | UploadProblem
+  desc
+    Czyta formularz z plikami, czyli `<form enctype="multipart/form-data">`. `content_type` to nagłówek żądania.
+    Pole na plik, w którym człowiek nic nie wybrał, nie daje żadnego pliku.
+  example read_upload(to_bytes("--b\r\nContent-Disposition: form-data; name=\"scan\"; filename=\"a.txt\"\r\n\r\nabc\r\n--b--\r\n"), "multipart/form-data; boundary=b") == Upload(data: "{}", files: [UploadedFile(field: "scan", file: File(name: "a.txt", content: to_bytes("abc")))])
+  example read_upload(to_bytes("title=Skan"), "application/x-www-form-urlencoded") == NotUpload
+
+type Upload
+  desc `data` to JSON z polami bez plików, gotowy dla {read_form}.
+  data: String
+  files: List<UploadedFile>
+
+type UploadedFile
+  desc
+    `field` to nazwa pola w formularzu. Kilka plików może mieć to samo pole.
+    Nazwę `file.name` podaje przeglądarka, więc może w niej być wszystko, także `../`. Nie zapisuj pod nią pliku.
+  field: String
+  file: File
+
+type UploadProblem = NotUpload | BrokenUpload
+  desc
+    `NotUpload`: żądanie nie jest formularzem z plikami, więc odpowiedź ma mieć kod HTTP 415. `BrokenUpload`: treść
+    jest urwana albo zepsuta i nie wiadomo, gdzie kończy się plik. Wtedy kod to 400.
+
 type LocalPath = String(
   starts_with(value, "/") && not starts_with(value, "//") && not starts_with(value, "/\\")
   && not starts_with(value, "/\t") && not starts_with(value, "/\n") && not starts_with(value, "/\r")

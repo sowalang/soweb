@@ -211,6 +211,21 @@ Odrzucone:
 
 Otwarte: **opis pól z typu Sowy.** Długość tekstu i to, czy pole jest obowiązkowe, zna już typ, np. `String(len(value) <= 200)`, a dziś trzeba je powtórzyć w `Form`. Mógłby je podać kompilator, ale to zmiana w języku.
 
+## Pliki z formularza
+
+Serwer Sowy oddaje programowi treść jako bajty, a na pola i pliki rozkłada ją `read_upload` w soweb. Zna tylko format `multipart/form-data`, więc nie decyduje, jakie pliki wolno przysłać ani gdzie je zapisać.
+
+- **Pola bez plików to JSON dla `read_form`**, więc formularz z plikiem sprawdza się tak samo jak każdy inny.
+- **Zepsuta treść to jeden błąd `BrokenUpload`.** Przeglądarka takiej nie wysyła, więc człowiek nie ma czego poprawić, a aplikacji wystarczy kod 400.
+- **Rodzaju pliku z nagłówka soweb nie podaje.** Wpisuje go nadawca, więc aplikacja mogłaby mu niesłusznie zaufać.
+
+Odrzucone:
+
+- **Gotowe `req.files` w serwerze Sowy:** format formularza byłby wtedy częścią języka, a każda jego zmiana wymagałaby nowego kompilatora.
+- **Plik jako pole w `as`:** zwykły formularz i JSON nie mają plików, więc ten sam typ raz by pasował, a raz nie.
+
+Otwarte: **pole na plik w `Form`** i pliki większe niż 1 MB.
+
 ## Odrzucone
 
 - **Logowanie z gotowymi tabelami w soweb** ([soweb#2](https://github.com/sowalang/soweb/pull/2)): biblioteka tworzyła `soweb_users` i trzy inne tabele, a długość hasła, czas sesji i limit prób miała wpisane na stałe. Aplikacja, która ma już swoją tabelę osób, nie mogłaby tego użyć. Osobna biblioteka z takimi tabelami odpada z tego samego powodu.

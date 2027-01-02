@@ -1,0 +1,99 @@
+// Treść formularza z granicą `b`, a w `parts` gotowe części.
+fn sent(parts: List<String>) -> Bytes
+  var body = ""
+  for part in parts
+    body = body + "--b\r\n" + part + "\r\n"
+  return to_bytes(body + "--b--\r\n")
+
+fn read(parts: List<String>) -> Upload | UploadProblem
+  return read_upload(sent(parts), "multipart/form-data; boundary=b")
+
+fn file_part(name: String, content: String) -> String
+  return "Content-Disposition: form-data; name=\"scan\"; filename=\"" + name + "\"\r\nContent-Type: application/octet-stream\r\n\r\n" + content
+
+fn text_part(name: String, text: String) -> String
+  return "Content-Disposition: form-data; name=\"" + name + "\"\r\n\r\n" + text
+
+fn scan(name: String, content: String) -> UploadedFile
+  return UploadedFile(field: "scan", file: File(name: name, content: to_bytes(content)))
+
+fn names(parts: List<String>) -> List<String>
+  found = read(parts) as Upload or Upload(data: "", files: [])
+  return found.files.map(f => f.file.name)
+
+// Plik z podanych bajtów, wysłany i odczytany.
+fn returned(content: Bytes) -> List<Bytes>
+  start = to_bytes("--b\r\nContent-Disposition: form-data; name=\"scan\"; filename=\"a\"\r\n\r\n")
+  found = read_upload(start + content + to_bytes("\r\n--b--\r\n"), "multipart/form-data; boundary=b") as Upload or Upload(data: "", files: [])
+  return found.files.map(f => f.file.content)
+
+test Formularz z przeglądarki: tekst, plik i pole bez pliku
+  body = to_bytes("------WebKitFormBoundaryX1\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\nUmowa, część 1\r\n------WebKitFormBoundaryX1\r\nContent-Disposition: form-data; name=\"scan\"; filename=\"umowa.txt\"\r\nContent-Type: text/plain\r\n\r\nabc\r\n\r\n------WebKitFormBoundaryX1\r\nContent-Disposition: form-data; name=\"photo\"; filename=\"\"\r\nContent-Type: application/octet-stream\r\n\r\n\r\n------WebKitFormBoundaryX1--\r\n")
+  read_upload(body, "multipart/form-data; boundary=----WebKitFormBoundaryX1") == Upload(data: "{\"title\":\"Umowa, część 1\"}", files: [scan("umowa.txt", "abc\r\n")])
+
+test Pola bez plików czyta read_form
+  title = Field(name: "title", label: "Tytuł", hint: "", kind: Line(max: 20), required: true)
+  notes = Field(name: "notes", label: "Uwagi", hint: "", kind: Paragraphs(max: 20), required: false)
+  form = Form(name: "add_scan", title: "Dodaj skan", about: "", fields: [title, notes])
+  upload = read([text_part("title", " Umowa "), file_part("a.pdf", "x"), text_part("notes", "a\r\nb")]) as Upload or Upload(data: "", files: [])
+  upload.files == [scan("a.pdf", "x")]
+  read_form(form, upload.data) == "{\"title\":\"Umowa\",\"notes\":\"a\\nb\"}"
+
+test Plik wraca bajt w bajt
+  returned(bytes([])) == [bytes([])]
+  returned(bytes([0, 255, 13, 10, 128])) == [bytes([0, 255, 13, 10, 128])]
+  returned(to_bytes("\r\n")) == [to_bytes("\r\n")]
+  returned(to_bytes("\r\n\r\n--")) == [to_bytes("\r\n\r\n--")]
+  returned(to_bytes("x--b\r\n--\r\n-\r\n--a\r\r\n")) == [to_bytes("x--b\r\n--\r\n-\r\n--a\r\r\n")]
+
+test Kilka plików w jednym polu i pusty plik z nazwą
+  read([file_part("a.txt", "1"), file_part("b.txt", ""), file_part("", "")]) == Upload(data: "{}", files: [scan("a.txt", "1"), scan("b.txt", "")])
+
+test Nazwa pliku może mieć w sobie wszystko
+  names([file_part("zażółć.pdf", "x")]) == ["zażółć.pdf"]
+  names([file_part("a; name=b: c=d.pdf", "x")]) == ["a; name=b: c=d.pdf"]
+  names([file_part("\\\"a\\\" i \\\\.pdf", "x")]) == ["\"a\" i \\.pdf"]
+  names([file_part("C:\\skany\\a.pdf", "x")]) == ["C:\\skany\\a.pdf"]
+  names([file_part("../../etc/passwd", "x")]) == ["../../etc/passwd"]
+
+test Nagłówki można zapisać na kilka sposobów
+  plain = Upload(data: "{}", files: [scan("a", "x")])
+  read(["content-type: text/plain\r\nCONTENT-DISPOSITION:form-data;filename=a;NAME=scan\r\n\r\nx"]) == plain
+  read_upload(sent([file_part("a", "x")]), "Multipart/Form-Data; charset=utf-8; Boundary=\"b\"") == plain
+  read_upload(to_bytes("wstęp\r\n") + sent([file_part("a", "x")]) + to_bytes("koniec"), "multipart/form-data; boundary=b") == plain
+  read_upload(to_bytes("--a=b\r\n" + file_part("a", "x") + "\r\n--a=b--"), "multipart/form-data; boundary=a=b;") == plain
+
+test Formularz bez pól
+  read([]) == Upload(data: "{}", files: [])
+
+test Inny rodzaj treści to NotUpload
+  read_upload(sent([]), NoField) == NotUpload
+  read_upload(sent([]), "") == NotUpload
+  read_upload(sent([]), "application/json") == NotUpload
+  read_upload(sent([]), "multipart/mixed; boundary=b") == NotUpload
+
+test Zła granica to BrokenUpload
+  read_upload(sent([]), "multipart/form-data") == BrokenUpload
+  read_upload(sent([]), "multipart/form-data; boundary=") == BrokenUpload
+  read_upload(sent([]), "multipart/form-data; boundary=\"b") == BrokenUpload
+  read_upload(sent([]), "multipart/form-data; boundary=inna") == BrokenUpload
+  long = pad_left("", 70, "x")
+  read_upload(to_bytes("--" + long + "--"), "multipart/form-data; boundary=" + long) == Upload(data: "{}", files: [])
+  read_upload(to_bytes("--" + long + "x--"), "multipart/form-data; boundary=" + long + "x") == BrokenUpload
+
+test Urwana treść to BrokenUpload w każdym miejscu
+  whole = to_bytes("--b\r\n" + text_part("title", "a") + "\r\n--b\r\n" + file_part("a", "x") + "\r\n--b--")
+  cut = [0, 1, 3, 4, 5, 20, 49, 53, 54, 55, 57, 58, 60, 100, 150, len(whole) - 5, len(whole) - 2, len(whole) - 1]
+  cut.filter(n => not (read_upload(slice(whole, 0, n), "multipart/form-data; boundary=b") is BrokenUpload)) == []
+  read_upload(whole, "multipart/form-data; boundary=b") is Upload
+
+test Zepsuta część to BrokenUpload
+  read([""]) == BrokenUpload
+  read(["\r\n\r\nx"]) == BrokenUpload
+  read(["Content-Type: text/plain\r\n\r\nx"]) == BrokenUpload
+  read(["Content-Disposition: form-data\r\n\r\nx"]) == BrokenUpload
+  read(["Content-Disposition: form-data; name=\"scan\r\n\r\nx"]) == BrokenUpload
+  read(["Content-Disposition: form-data; name=\"scan\""]) == BrokenUpload
+  start = "--b\r\nContent-Disposition: form-data; name=\"title"
+  read_upload(to_bytes(start + "\"\r\n\r\n") + bytes([255]) + to_bytes("\r\n--b--"), "multipart/form-data; boundary=b") == BrokenUpload
+  read_upload(to_bytes(start) + bytes([255]) + to_bytes("\"\r\n\r\nx\r\n--b--"), "multipart/form-data; boundary=b") == BrokenUpload
