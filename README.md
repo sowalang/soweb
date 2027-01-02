@@ -14,16 +14,22 @@ Cała działająca aplikacja jest w [soweb-examples/clients](https://github.com/
 
 ## Gdzie co leży
 
-W każdej aplikacji na soweb pliki nazywają się tak samo, więc od razu wiadomo, który otworzyć. Pomysł jest z Rails, ale rodzaj pliku stoi w jego nazwie, a nie w katalogu. Dzięki temu wszystko o fakturze leży obok siebie:
+W każdej aplikacji na soweb pliki nazywają się tak samo, więc od razu wiadomo, który otworzyć. Katalog to dział firmy, a rodzaj pliku stoi w jego nazwie. Dzięki temu wszystko o fakturze leży obok siebie:
 
 ```
 src/
-  routes.sowa              adresy
-  invoice.sowa             typy i zasady
-  invoice_controller.sowa  co robi każdy adres
-  invoice_store.sowa       zapis i odczyt z bazy
-  invoice_view.sowa        HTML
+  routes.sowa                adresy
+  billing/
+    invoice.sowa             typy i zasady
+    invoice_store.sowa       zapis i odczyt z bazy
+    invoice_controller.sowa  co robi każdy adres
+    invoice_view.sowa        HTML
+  crm/
+    client.sowa
+    client_store.sowa
 ```
+
+W kodzie widać dział, a nie plik: `billing.find_invoice(id, db)`, `crm.Client`. W samym `billing/` wystarczy `find_invoice`.
 
 | Plik | Co w nim jest | W Rails |
 | --- | --- | --- |
@@ -44,7 +50,10 @@ src/
 - **Funkcja kontrolera zaczyna się od metody HTTP:** `get_invoices`, `get_invoice`, `post_login`.
 - **Kod w `impl/` i testy w `tests/` mają tę samą nazwę co plik w `src/`.**
 - **Plik powstaje dopiero, gdy jest potrzebny.** Produkt bez własnych stron nie ma `product_view` ani `product_controller`.
-- **Duża aplikacja dzieli się na działy,** a dział to katalog: `src/billing/invoice_store.sowa`. W kodzie pisze się wtedy `billing.find_invoice`, tak jak `Billing::Invoice` w Rails.
+- **Wprost w `src/` leży to, co wspólne:** `routes`, `web`, `store`, `layout_view`, `main`. Tych nazw używa się wszędzie bez przedrostka.
+- **Ekran w przeglądarce też leży wprost w `src/`,** bo `soweb.js` szuka `change` i `show` bez nazwy działu.
+- **Duży dział może mieć podkatalog:** funkcja `total` z `src/billing/reports/sales.sowa` to `billing.reports.total`. Nazwy pliku `sales` w kodzie nie ma, liczą się tylko katalogi. Podkatalogi będą w następnej wersji Sowy ([PR](https://github.com/sowalang/sowa/pull/178)), a w 0.3.2 działa jeden poziom.
+- **Mała aplikacja nie potrzebuje działów.** Wtedy te same pliki leżą wprost w `src/`.
 
 To umowa, której soweb nie sprawdza. Czy plik trzyma się swojej roli, widać w sygnaturach: funkcja z `_view` nie ma `db`, więc nie sięgnie do bazy. Cała aplikacja w tym układzie to [invoice_form](https://github.com/sowalang/soweb-examples/tree/main/invoice_form). Dlaczego tak, mówi [docs/design.md](docs/design.md#pliki-nazywają-się-tak-samo-w-każdej-aplikacji).
 
