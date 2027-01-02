@@ -95,6 +95,18 @@ test Urwana treść to BrokenUpload w każdym miejscu
   cut.filter(n => not (read_upload(slice(whole, 0, n), "multipart/form-data; boundary=b") is BrokenUpload)) == []
   read_upload(whole, "multipart/form-data; boundary=b") is Upload
 
+test Pierwsza granica stoi na początku treści albo linii
+  one = Upload(data: "{}", files: [scan("a", "x")])
+  read_upload(to_bytes("\r\n") + sent([file_part("a", "x")]), "multipart/form-data; boundary=b") == one
+  read_upload(to_bytes("x") + sent([]), "multipart/form-data; boundary=b") == BrokenUpload
+
+test Pusta linia z następnej części nie kończy nagłówków tej
+  read(["Content-Disposition: form-data; name=\"scan\"", file_part("a", "x")]) == BrokenUpload
+  read(["Content-Disposition: form-data; name=\"scan\"\r\n", file_part("a", "x")]) == BrokenUpload
+
+test Plik z jednym bajtem, ale bez nazwy, zostaje
+  read([file_part("", "x")]) == Upload(data: "{}", files: [scan("", "x")])
+
 test Zepsuta część to BrokenUpload
   read([""]) == BrokenUpload
   read(["\r\n\r\nx"]) == BrokenUpload
