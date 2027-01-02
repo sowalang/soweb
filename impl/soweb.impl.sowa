@@ -313,3 +313,125 @@ type OneText
 fn decoded(text: String) -> String
   one = "text=" + text as OneText or OneText(text: "")
   return join(split(one.text, "\r\n"), "\n")
+
+fn read_upload(body: Bytes, content_type: String | NoField) -> Upload | UploadProblem
+  header = parameters(content_type as String or return NotUpload)
+  if lower(get(header, "") as String or "") != "multipart/form-data"
+    return NotUpload
+  boundary = get(header, "boundary") as String or return BrokenUpload
+  if boundary == "" || len(to_bytes(boundary)) > 70
+    return BrokenUpload
+  // Każda granica stoi na początku linii, więc pierwszej też trzeba dać linię przed nią.
+  data = to_bytes("\r\n") + body
+  border = pattern("\r\n--" + boundary)
+  blank = pattern("\r\n\r\n")
+  new_line = to_bytes("\r\n")
+  last = to_bytes("--")
+  first = find(data, border, 0) as Int or return BrokenUpload
+  var i = first + len(border.text)
+  var texts = empty_map()
+  var files = []
+  while not stands_at(data, last, i)
+    if not stands_at(data, new_line, i)
+      return BrokenUpload
+    end = find(data, border, i) as Int or return BrokenUpload
+    part = read_part(slice(data, i, end), blank) as Part or return BrokenUpload
+    match part.file_name
+      String name =>
+        if name != "" || len(part.content) > 0
+          files = files + [UploadedFile(field: part.field, file: File(name: name, content: part.content))]
+      NoKey       =>
+        text = to_text(part.content) as String or return BrokenUpload
+        texts = put(texts, part.field, join(split(text, "\r\n"), "\n"))
+    i = end + len(border.text)
+  return Upload(data: to_json(texts), files: files)
+
+type Part
+  field: String
+  file_name: String | NoKey
+  content: Bytes
+
+// Nagłówki części kończy pusta linia, a dalej jest sama treść.
+fn read_part(part: Bytes, blank: Pattern) -> Part | BrokenUpload
+  end = find(part, blank, 0) as Int or return BrokenUpload
+  headers = to_text(slice(part, 0, end)) as String or return BrokenUpload
+  for line in split(headers, "\r\n")
+    name = at(split(line, ":"), 0)
+    if lower(name) == "content-disposition"
+      found = parameters(drop_prefix(line, name + ":"))
+      field = get(found, "name") as String or return BrokenUpload
+      return Part(field: field, file_name: get(found, "filename"), content: slice(part, end + len(blank.text), len(part)))
+  return BrokenUpload
+
+// `form-data; name="scan"; filename="a;b.pdf"`: pierwsze słowo jest w mapie pod pustą nazwą.
+// Średnik w cudzysłowie należy do wartości, a `\"` i `\\` to jeden znak.
+fn parameters(header: String) -> Map<String, String>
+  var found = empty_map()
+  var name = ""
+  var word = ""
+  var quoted = false
+  var escaped = false
+  for c in chars(header + ";")
+    if escaped
+      if c != "\"" && c != "\\"
+        word = word + "\\"
+      word = word + c
+      escaped = false
+    else if quoted && c == "\\"
+      escaped = true
+    else if c == "\""
+      quoted = not quoted
+    else if quoted
+      word = word + c
+    else if c == "=" && name == ""
+      name = lower(word)
+      word = ""
+    else if c == ";"
+      if not has_key(found, name)
+        found = put(found, name, word)
+      name = ""
+      word = ""
+    else if c != " " && c != "\t"
+      word = word + c
+  return found
+
+// `jumps` mówi dla każdego bajtu, o ile miejsc można się przesunąć, gdy stoi pod końcem szukanego tekstu.
+type Pattern
+  text: Bytes
+  jumps: Bytes
+
+type SearchResult = NoMatch
+
+fn pattern(text: String) -> Pattern
+  wanted = to_bytes(text)
+  size = len(wanted)
+  var jumps = bytes([])
+  while len(jumps) < 256
+    jumps = jumps + bytes([size])
+  var i = 0
+  while i < size - 1
+    jumps = replace_at(jumps, at(wanted, i), size - 1 - i)
+    i = i + 1
+  return Pattern(text: wanted, jumps: jumps)
+
+// Duży plik przegląda co kilkadziesiąt bajtów, a nie bajt po bajcie.
+fn find(data: Bytes, wanted: Pattern, from: Int) -> Int | NoMatch
+  size = len(wanted.text)
+  end = len(data) - size
+  var i = from
+  while i <= end
+    if stands_at(data, wanted.text, i)
+      return i
+    i = i + at(wanted.jumps, at(data, i + size - 1))
+  return NoMatch
+
+fn stands_at(data: Bytes, text: Bytes, start: Int) -> Bool
+  size = len(text)
+  if start + size > len(data)
+    return false
+  var i = 0
+  while i < size
+    if at(data, start + i) != at(text, i)
+      return false
+    i = i + 1
+  return true
