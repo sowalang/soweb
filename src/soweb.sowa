@@ -20,10 +20,10 @@ type Field
   kind: Kind
   required: Bool
 
-type Kind = Line(max: Int) | Paragraphs(max: Int) | Number(min: Int) | Day | Choice(groups: List<Group>) | Id
+type Kind = Line(max: Int) | Paragraphs(max: Int) | Email | Number(min: Int) | Amount(min: Money) | Day | YesNo | Choice(groups: List<Group>) | Choices(groups: List<Group>) | Attachment(endings: List<String>, max_kb: Int) | Id
   desc
-    `max` to liczba znaków. `Id` to numer, który podaje AI, a na stronie jest w ukrytym polu. Człowiek go nie
-    widzi, więc aplikacja musi pokazać obok, czego ten numer dotyczy.
+    `Amount` to kwota, `Choice` jedna opcja z listy, `Choices` kilka, a `Attachment` jeden plik, np. `.pdf`. `Id` to
+    numer, który podaje AI. Na stronie jest ukryty, więc aplikacja musi pokazać obok, czego dotyczy.
 
 type Group
   desc Część listy do wyboru, pod wspólnym nagłówkiem `label`. Grupa bez opcji jest na stronie wyszarzona.
@@ -41,16 +41,22 @@ fn form_fields(form: Form, data: String, messages: List<Message>) -> Html
   property not contains(to_string(form_fields(form, data, messages)), "<script")
 
 type Message
-  desc Co poprawić w polu `field`. Tekst pisze aplikacja.
+  desc Co poprawić w polu `field`. Tekst pisze aplikacja albo bierze go z {problem_text}.
   field: String
   text: String
 
 fn read_form(form: Form, data: String) -> String | WrongFields
   desc
     Sprawdza to, co wysłał człowiek albo AI. Oddaje JSON gotowy do `as`: teksty bez spacji na brzegach, a puste
-    pole jako `null`. Pole, którego nie ma w formularzu, to błąd.
+    pole jako `null`. Pole, którego nie ma w formularzu, to błąd. Plików nie sprawdza: robi to {read_form_with_files}.
   example read_form(Form(name: "add", title: "Dodaj", about: "", fields: [Field(name: "count", label: "Ile", hint: "", kind: Number(min: 1), required: true)]), "count=5") == "{\"count\":5}"
   example read_form(Form(name: "add", title: "Dodaj", about: "", fields: [Field(name: "count", label: "Ile", hint: "", kind: Number(min: 1), required: true)]), "{\"count\":0}") == WrongFields(problems: [FieldProblem(field: "count", problem: TooSmall(min: 1))])
+
+fn read_form_with_files(form: Form, upload: Upload) -> String | WrongFields
+  desc
+    Jak {read_form}, a do tego sprawdza pliki: czy jest wymagany, końcówkę nazwy i wielkość. Same pliki są w
+    `upload.files`. Końcówkę wpisuje nadawca, więc `.pdf` nie gwarantuje, że w środku jest PDF.
+  example read_form_with_files(Form(name: "apply", title: "Aplikuj", about: "", fields: [Field(name: "cv", label: "CV", hint: "", kind: Attachment(endings: [".pdf"], max_kb: 900), required: true)]), Upload(data: "{}", files: [])) == WrongFields(problems: [FieldProblem(field: "cv", problem: Missing)])
 
 type WrongFields
   problems: List<FieldProblem>
@@ -59,8 +65,15 @@ type FieldProblem
   field: String
   problem: Problem
 
-type Problem = Missing | TooLong(max: Int) | NotNumber | TooSmall(min: Int) | NotDay | NotOnList | NotPlain | UnknownField
+type Problem = Missing | TooLong(max: Int) | NotEmail | NotNumber | TooSmall(min: Int) | NotAmount | AmountTooSmall(min: Money) | NotDay | NotYesNo | NotOnList | WrongEnding(endings: List<String>) | FileTooBig(max_kb: Int) | TooManyFiles | NotPlain | UnknownField
   desc `NotPlain`: AI podało listę, obiekt albo `true` zamiast tekstu lub liczby.
+
+fn problem_text(problem: Problem, language: Language) -> String
+  desc Gotowe zdanie dla człowieka i dla AI. Aplikacja może dać własne, np. tylko dla jednego pola.
+  example problem_text(TooSmall(min: 1), Polish) == "Najmniejsza liczba to 1."
+  example problem_text(TooSmall(min: 1), English) == "The smallest number is 1."
+
+type Language = Polish | English
 
 fn read_upload(body: Bytes, content_type: String | NoField) -> Upload | UploadProblem
   desc
@@ -70,7 +83,7 @@ fn read_upload(body: Bytes, content_type: String | NoField) -> Upload | UploadPr
   example read_upload(to_bytes("title=Skan"), "application/x-www-form-urlencoded") == NotUpload
 
 type Upload
-  desc `data` to JSON z polami bez plików, gotowy dla {read_form}.
+  desc `data` to JSON z polami bez plików, gotowy dla {read_form}. Pole wysłane kilka razy jest w nim listą.
   data: String
   files: List<UploadedFile>
 

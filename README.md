@@ -67,6 +67,33 @@ Te nazwy działają w Sowie nowszej niż 0.3.2 ([PR](https://github.com/sowalang
 
 Ten układ to umowa, której soweb nie sprawdza. Czy plik trzyma się swojej roli, widać w sygnaturach: funkcja z `_view` nie ma `db`, więc nie sięgnie do bazy. Cała aplikacja w tym układzie to [invoice_form](https://github.com/sowalang/soweb-examples/tree/main/invoice_form). Dlaczego tak, mówi [docs/design.md](docs/design.md#pliki-nazywają-się-tak-samo-w-każdej-aplikacji).
 
+## Błędy w jednym miejscu
+
+Faktury może nie być, a baza może nie działać. Kontroler tego nie obsługuje: `try` oddaje błąd dalej, a strony błędów robi jeden `match` w `routes`.
+
+```
+// impl/billing/invoice_controller.impl.sowa
+fn get_invoice(id: String, db: Tcp) -> Response | billing.invoice.NoInvoice | StoreError
+  invoice = try billing.invoice_store.find(id, db)
+  return Ok(body: billing.invoice_view.invoice_page(invoice))
+
+// impl/routes.impl.sowa
+fn handle(req: Request, db: Tcp) -> Response
+  match answer(req, db)
+    Response r                => return r
+    billing.invoice.NoInvoice => return NotFound(body: message_page("Nie ma takiej faktury"))
+    StoreError                => return Unavailable(body: message_page("Baza danych nie działa. Spróbuj za chwilę."))
+
+fn answer(req: Request, db: Tcp) -> Response | billing.invoice.NoInvoice | StoreError
+  match req.method, split(req.path, "/")
+    Get, ["", "invoices", id] => return billing.invoice_controller.get_invoice(id, db)
+    _, _                      => return NotFound(body: message_page("Nie ma takiej strony"))
+```
+
+- **Nie da się zapomnieć o błędzie.** Gdy kontroler zacznie oddawać nowy, a `routes` go nie obsłuży, program się nie skompiluje.
+- **Sygnatura mówi, co może się nie udać,** więc widać to w `src/` bez czytania kodu.
+- **Błąd, po którym człowiek zostaje na stronie, obsługuje kontroler,** np. źle wypełniony formularz.
+
 ## Formularz dla człowieka i AI
 
 Jeden opis daje pola na stronie, narzędzie dla AI i sprawdzanie tego, co przyszło:
@@ -82,6 +109,19 @@ fn client_form(cities: List<soweb.Option>) -> soweb.Form
 ```
 
 `label` czyta człowiek, a `hint` AI. Gdy `hint` jest pusty, AI dostaje `label`.
+
+| `kind` | Na stronie | W typie aplikacji |
+| --- | --- | --- |
+| `Line(max)`, `Paragraphs(max)` | jedna linia albo większe pole na tekst | `String` |
+| `Email` | adres e-mail | `String` |
+| `Number(min)` | liczba całkowita | `Int` |
+| `Amount(min)` | kwota: `1200,50`, `1 200,50` albo `1200.50` | `Money` |
+| `Day` | data | `Date` |
+| `YesNo` | jedno pole do zaznaczenia, np. zgoda | `Bool` |
+| `Choice(groups)` | lista, z której wybiera się jedną opcję | `String` |
+| `Choices(groups)` | kilka opcji do zaznaczenia | `List<String>` |
+| `Attachment(endings, max_kb)` | [jeden plik](#formularz-z-plikami) | nie ma go w typie, jest w `upload.files` |
+| `Id` | pole ukryte | `Int` |
 
 **Na stronie** `form_fields` wstawia pola, a znacznik `<form>`, przycisk i adres pisze aplikacja:
 
@@ -109,26 +149,41 @@ match soweb.read_form(client_form(cities), req.body)
   String fields       => add(fields as ClientFields)
 ```
 
-- **Teksty błędów pisze aplikacja:** zamienia `FieldProblem` na zdanie i podaje je do `form_fields` jako `Message`, a AI przez `tool_refusal`.
-- **Puste pole** to w wyniku `null`, czyli `NoValue`. Spacje z początku i z końca znikają.
+- **Puste pole** to w wyniku `null`, czyli `NoValue`. Spacje z początku i z końca znikają. Niezaznaczone `YesNo` to `false`, a `Choices` bez wyboru to `[]`.
+- **Wymagane `YesNo` musi być zaznaczone,** jak zgoda w zgłoszeniu. Gdy „nie” też jest dobrą odpowiedzią, ustaw `required: false`.
+- **Kwota `1,200` to błąd,** bo nie wiadomo, czy to tysiąc dwieście, czy jeden i dwie dziesiąte.
 - **Pole, którego nie ma w formularzu, to błąd,** więc AI dowie się o literówce.
 - **`Id` jest na stronie ukryte.** Pokaż obok, czego dotyczy, np. nazwę klienta, którego ktoś usuwa.
 - **`name` formularza może stać w adresie,** np. `/actions/add_client`. Dozwolone są litery bez polskich znaków, cyfry, `_` i `-`.
 - **Grupa bez opcji jest na liście wyszarzona.** W jej nazwie napisz dlaczego. AI jej nie widzi.
 - **Dla CSS:** każde pole leży w `<div data-field='nazwa'>`, a komunikat ma klasę `error`.
 
+**Teksty błędów** są gotowe po polsku i po angielsku w `problem_text`. Aplikacja podaje je do `form_fields` jako `Message`, a AI przez `tool_refusal`. Gdy któreś zdanie ma być inne, aplikacja pisze tylko to jedno:
+
+```
+fn text(wrong: soweb.FieldProblem) -> String
+  match wrong.field, wrong.problem
+    "consent", soweb.Missing => return "Bez tej zgody nie możemy przyjąć zgłoszenia."
+    _, _                     => return soweb.problem_text(wrong.problem, soweb.Polish)
+```
+
 Gdy AI wypełni formularz, aplikacja zapisuje jego nazwę i dane. Propozycja to wtedy ten sam formularz, otwarty z tymi danymi: człowiek może je poprawić, zanim go wyśle.
 
 ## Formularz z plikami
 
-Gdy formularz ma pole na plik, przeglądarka wysyła go inaczej niż zwykły. `read_upload` rozkłada taką treść na pola i pliki:
+Pole na plik to `Attachment` z końcówkami nazw i największą wielkością. Lista `[]` przepuszcza każdą końcówkę:
+
+```
+soweb.Field(name: "cv", label: "CV", hint: "", kind: soweb.Attachment(endings: [".pdf", ".docx"], max_kb: 900), required: true)
+```
+
+Przeglądarka wysyła taki formularz inaczej niż zwykły, więc `<form>` potrzebuje `enctype`. `read_upload` rozkłada treść na pola i pliki, a `read_form_with_files` sprawdza jedno i drugie:
 
 ```
 html"
-  <form method="post" action="/scans" enctype="multipart/form-data">
-    {soweb.form_fields(scan_form(), data, messages)}
-    <input type="file" name="scan">
-    <button>Dodaj</button>
+  <form method="post" action="/apply" enctype="multipart/form-data">
+    {soweb.form_fields(apply_form(), data, messages)}
+    <button>Aplikuj</button>
   </form>
   "
 
@@ -142,14 +197,20 @@ type Headers
   content_type: String | NoField
 
 match soweb.read_upload(req.body, req.headers.content_type)
-  soweb.NotUpload     => return UnsupportedMediaType(body: page("To nie jest formularz z plikiem"))
-  soweb.BrokenUpload  => return BadRequest(body: page("Plik nie doszedł w całości"))
-  soweb.Upload upload => return add(soweb.read_form(scan_form(), upload.data), upload.files)
+  soweb.NotUpload     => return UnsupportedMediaType(body: message_page("To nie jest formularz z plikiem"))
+  soweb.BrokenUpload  => return BadRequest(body: message_page("Plik nie doszedł w całości"))
+  soweb.Upload upload =>
+    match soweb.read_form_with_files(apply_form(), upload)
+      soweb.WrongFields w => return BadRequest(body: apply_page(upload.data, w.problems))
+      String fields       => return add(fields as ApplyFields, upload.files)
 ```
 
 - **`body: Bytes` daje programowi treść bajt w bajt.** Ze zwykłym `body: String` serwer odrzuca plik, który nie jest tekstem. Zwykły formularz czyta się wtedy przez `to_text(req.body)`.
-- **`upload.data` to pola bez plików**, gotowe dla `read_form`.
-- **`upload.files` to lista**, bo jedno pole `<input type="file" multiple>` daje kilka plików. Każdy ma nazwę pola `field` oraz `file` z nazwą i treścią.
+- **`upload.data` to pola bez plików,** a `upload.files` to lista plików. Każdy ma nazwę pola `field` oraz `file` z nazwą i treścią.
+- **Końcówka nie mówi, co jest w środku.** Wpisuje ją nadawca, więc `cv.pdf` nie musi być dokumentem PDF.
+- **Po błędzie plik trzeba wybrać jeszcze raz.** Przeglądarka nie pozwala wypełnić tego pola za człowieka.
+- **AI nie dostaje pola na plik.** Gdy zaproponuje formularz, plik dodaje człowiek.
+- **Kilka plików naraz** wybiera się w zwykłym `<input type="file" name="photos" multiple>`, którego nie ma w `Form`. Pola czyta wtedy `read_form(apply_form(), upload.data)`, a pliki sprawdza aplikacja.
 - **Nazwę pliku podaje przeglądarka.** Można ją pokazać na stronie, ale nie zapisuj pod nią pliku, bo ktoś może wpisać `../`.
 - **Całe żądanie może mieć do 1 MB.** Większe serwer odrzuca kodem 413.
 
@@ -269,7 +330,8 @@ Wszystko, co biblioteka udostępnia, stoi w [src/soweb.sowa](src/soweb.sowa). Ko
 
 - **Limity powtarzają się w dwóch miejscach:** w `Form` i w typie aplikacji. Gdy typ jest ostrzejszy, `as` przerwie program. Napisz test, który odczyta pełny formularz z najdłuższym tekstem.
 - **Pola nie mogą zależeć od siebie,** np. lista miast od wybranego kraju.
-- **Nie ma plików, pól wielokrotnego wyboru ani kwot.**
+- **Kwota nie ma waluty ani górnej granicy.** Walutę daj w osobnym polu, a granicę sprawdź w aplikacji.
+- **Przeglądarka nie dopilnuje, żeby w `Choices` zaznaczyć choć jedną opcję.** Gdy pole jest wymagane, sprawdza to dopiero serwer w `read_form`.
 
 ## Ograniczenia ekranu w przeglądarce
 

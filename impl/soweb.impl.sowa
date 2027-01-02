@@ -132,20 +132,40 @@ fn tool_json(tool: Tool) -> Json
 
 fn schema(fields: List<Field>) -> Json
   var properties = empty_map()
-  for f in fields
+  // AI nie ma jak wysłać pliku, więc nie wie o tym polu. Plik dodaje człowiek.
+  asked = fields.filter(f => not (f.kind is Attachment))
+  for f in asked
     properties = set(properties, f.name, field_json(f))
   object = set(set(empty_map(), "type", "object"), "properties", properties)
-  return set(set(object, "required", fields.filter(f => f.required).map(f => f.name)), "additionalProperties", false)
+  return set(set(object, "required", asked.filter(f => f.required).map(f => f.name)), "additionalProperties", false)
 
 fn field_json(field: Field) -> Json
   about = hint_text(field)
   match field.kind
     Line k       => return set(described("string", about), "maxLength", k.max)
     Paragraphs k => return set(described("string", about), "maxLength", k.max)
+    Email        => return set(set(described("string", about), "format", "email"), "maxLength", longest_email())
     Number k     => return set(described("integer", about), "minimum", k.min)
+    Amount k     => return set(described("number", about), "minimum", to_float(k.min))
     Id           => return set(described("integer", about), "minimum", 1)
     Day          => return set(described("string", about), "format", "date")
+    YesNo        => return yes_no_json(described("boolean", about), field.required)
     Choice k     => return set(described("string", about + ". " + choice_text(k.groups)), "enum", choice_values(k.groups))
+    Choices k    => return choices_json(described("array", about + ". " + choice_text(k.groups)), k.groups, field.required)
+    Attachment   => return described("string", about)
+
+// Wymagana zgoda musi być zaznaczona, a nie tylko podana.
+fn yes_no_json(about: Map<String, Json>, required: Bool) -> Json
+  if required
+    return set(about, "enum", [true])
+  return about
+
+fn choices_json(about: Map<String, Json>, groups: List<Group>, required: Bool) -> Json
+  item = set(set(empty_map(), "type", "string"), "enum", choice_values(groups))
+  list = set(set(about, "items", item), "uniqueItems", true)
+  if required
+    return set(list, "minItems", 1)
+  return list
 
 fn hint_text(field: Field) -> String
   if field.hint == ""
@@ -182,11 +202,11 @@ fn set(map: Map<String, Json>, key: String, value: Json) -> Map<String, Json>
   return put(map, key, value)
 
 fn form_fields(form: Form, data: String, messages: List<Message>) -> Html
-  sent = sent_values(data)
+  sent = sent_values(form, data)
   visible = form.fields.filter(f => f.kind != Id).map(f => f.name)
   above = messages.filter(m => not contains(visible, m.field)).map(m => html"<p class='error' role='alert'>{m.text}</p>")
   focused = first_of(visible.filter(name => contains(messages.map(m => m.field), name)) + visible)
-  fields = form.fields.map(f => field_html(f, shown(sent, f.name), messages.filter(m => m.field == f.name), f.name == focused))
+  fields = form.fields.map(f => field_html(f, get(sent, f.name), messages.filter(m => m.field == f.name), f.name == focused))
   return html"{above}{fields}"
 
 fn first_of(names: List<String>) -> String
@@ -194,31 +214,53 @@ fn first_of(names: List<String>) -> String
     return ""
   return at(names, 0)
 
-fn field_html(field: Field, value: String, messages: List<Message>, focused: Bool) -> Html
+fn field_html(field: Field, value: Json | NoKey, messages: List<Message>, focused: Bool) -> Html
   if field.kind == Id
-    return html"<input type='hidden' name='{field.name}' value='{value}'>"
+    return html"<input type='hidden' name='{field.name}' value='{shown(value)}'>"
   errors = messages.map(m => html"<p class='error' role='alert'>{m.text}</p>")
-  return html"<div data-field='{field.name}'><label>{field.label} {control(field, value, states(field, messages != [], focused))}</label>{errors}</div>"
+  return html"<div data-field='{field.name}'>{labelled(field, value, messages != [], focused)}{errors}</div>"
 
-fn states(field: Field, wrong: Bool, focused: Bool) -> Html
+fn labelled(field: Field, value: Json | NoKey, wrong: Bool, focused: Bool) -> Html
+  states = html"{required_state(field.required)}{other_states(wrong, focused)}"
+  match field.kind
+    YesNo     => return html"<label><input type='checkbox' name='{field.name}' value='true'{checked_state(said_yes(value) == true)}{states}> {field.label}</label>"
+    Choices k =>
+      sent = picked(value)
+      first = first_box(k.groups, focused)
+      return html"<fieldset><legend>{field.label}</legend>{k.groups.map(g => boxes(g, field.name, sent, wrong, first))}</fieldset>"
+    _         => return html"<label>{field.label} {control(field, value, states)}</label>"
+
+fn required_state(required: Bool) -> Html
+  if required
+    return html" required"
+  return html""
+
+fn other_states(wrong: Bool, focused: Bool) -> Html
   var out = html""
-  if field.required
-    out = html"{out} required"
   if wrong
     out = html"{out} aria-invalid='true'"
   if focused
     out = html"{out} autofocus"
   return out
 
-fn control(field: Field, value: String, states: Html) -> Html
+fn checked_state(yes: Bool) -> Html
+  if yes
+    return html" checked"
+  return html""
+
+fn control(field: Field, value: Json | NoKey, states: Html) -> Html
   name = field.name
+  text = shown(value)
   match field.kind
-    Line k       => return html"<input name='{name}' value='{value}' maxlength='{k.max}' autocomplete='off'{states}>"
-    Paragraphs k => return html"<textarea name='{name}' rows='5' maxlength='{k.max}'{states}>{value}</textarea>"
-    Number k     => return html"<input type='number' name='{name}' value='{value}' min='{k.min}'{states}>"
-    Day          => return html"<input type='date' name='{name}' value='{value}'{states}>"
-    Choice k     => return html"<select name='{name}'{states}>{no_choice(field)}{k.groups.map(g => group_html(g, value))}</select>"
-    Id           => return html""
+    Line k       => return html"<input name='{name}' value='{text}' maxlength='{k.max}' autocomplete='off'{states}>"
+    Paragraphs k => return html"<textarea name='{name}' rows='5' maxlength='{k.max}'{states}>{text}</textarea>"
+    Email        => return html"<input type='email' name='{name}' value='{text}' maxlength='{longest_email()}' autocomplete='off'{states}>"
+    Number k     => return html"<input type='number' name='{name}' value='{text}' min='{k.min}'{states}>"
+    Amount       => return html"<input name='{name}' value='{shown_amount(value)}' inputmode='decimal' autocomplete='off'{states}>"
+    Day          => return html"<input type='date' name='{name}' value='{text}'{states}>"
+    Choice k     => return html"<select name='{name}'{states}>{no_choice(field)}{k.groups.map(g => group_html(g, text))}</select>"
+    Attachment k => return html"<input type='file' name='{name}' accept='{join(k.endings, ",")}'{states}>"
+    _            => return html""
 
 fn no_choice(field: Field) -> Html
   if field.required
@@ -238,30 +280,50 @@ fn option_html(option: Option, chosen: String) -> Html
     return html"<option value='{option.value}' selected>{option.label}</option>"
   return html"<option value='{option.value}'>{option.label}</option>"
 
+// Pole, na którym strona ma ustawić kursor: pierwsza opcja, bo samego `<fieldset>` nie da się wybrać.
+fn first_box(groups: List<Group>, focused: Bool) -> String
+  if focused
+    return first_of(choice_values(groups))
+  return ""
+
+fn boxes(group: Group, name: String, picked: List<String>, wrong: Bool, focused: String) -> Html
+  options = group.options.map(o => html"<label><input type='checkbox' name='{name}' value='{o.value}'{checked_state(contains(picked, o.value))}{other_states(wrong, o.value == focused)}> {o.label}</label>")
+  if group.label == ""
+    return html"{options}"
+  if options == []
+    return html"<fieldset disabled><legend>{group.label}</legend></fieldset>"
+  return html"<fieldset><legend>{group.label}</legend>{options}</fieldset>"
+
 fn read_form(form: Form, data: String) -> String | WrongFields
-  sent = sent_values(data)
+  sent = sent_values(form, data)
+  fields = form.fields.filter(f => not (f.kind is Attachment))
   var values = empty_map()
   var problems = []
-  for field in form.fields
-    match read_field(field, sent)
+  for field in fields
+    match read_field(field, get(sent, field.name))
       Problem p  => problems = problems + [FieldProblem(field: field.name, problem: p)]
       Json value => values = set(values, field.name, value)
   for name in keys(sent)
-    if not contains(form.fields.map(f => f.name), name)
+    if not contains(fields.map(f => f.name), name)
       problems = problems + [FieldProblem(field: name, problem: UnknownField)]
   if problems != []
     return WrongFields(problems: problems)
   return to_json(values)
 
-fn read_field(field: Field, sent: Map<String, Json>) -> Json | Problem
-  text = plain(get(sent, field.name)) as String or return NotPlain
+fn read_field(field: Field, value: Json | NoKey) -> Json | Problem
+  match field.kind
+    YesNo     => return read_yes_no(value, field.required)
+    Choices k => return read_choices(value, k.groups, field.required)
+    Amount k  => return read_amount(typed_amount(value) as String or return NotPlain, k.min, field.required)
+    _         => return read_text(field, plain(value) as String or return NotPlain)
+
+fn read_text(field: Field, text: String) -> Json | Problem
   if text == ""
-    if field.required
-      return Missing
-    return NoValue
+    return empty(field.required)
   match field.kind
     Line k       => return fitting(text, k.max)
     Paragraphs k => return fitting(text, k.max)
+    Email        => return email(text)
     Number k     => return number(text, k.min)
     Id           => return number(text, 1)
     Day          =>
@@ -272,6 +334,92 @@ fn read_field(field: Field, sent: Map<String, Json>) -> Json | Problem
       if not contains(choice_values(k.groups), text)
         return NotOnList
       return text
+    _            => return NotPlain
+
+fn empty(required: Bool) -> Json | Problem
+  if required
+    return Missing
+  return NoValue
+
+fn read_yes_no(value: Json | NoKey, required: Bool) -> Json | Problem
+  yes = said_yes(value) as Bool or return NotYesNo
+  if required && not yes
+    return Missing
+  return yes
+
+// Niezaznaczonego pola przeglądarka nie wysyła wcale.
+fn said_yes(value: Json | NoKey) -> Bool | NotYesNo
+  match value
+    Bool yes => return yes
+    _        =>
+      match plain(value)
+        "true"  => return true
+        "false" => return false
+        ""      => return false
+        _       => return NotYesNo
+
+// Opcje wracają w kolejności z listy i bez powtórzeń.
+fn read_choices(value: Json | NoKey, groups: List<Group>, required: Bool) -> Json | Problem
+  allowed = distinct(choice_values(groups))
+  for item in items(value)
+    text = plain(item) as String or return NotOnList
+    if text != "" && not contains(allowed, text)
+      return NotOnList
+  sent = picked(value)
+  chosen = allowed.filter(v => contains(sent, v))
+  if required && chosen == []
+    return Missing
+  return chosen
+
+fn picked(value: Json | NoKey) -> List<String>
+  return items(value).map(v => shown(v)).filter(text => text != "")
+
+// Jedna zaznaczona opcja przychodzi z formularza jako tekst, a kilka jako lista.
+fn items(value: Json | NoKey) -> List<Json>
+  match value
+    NoKey     => return []
+    List list => return list
+    Json one  => return [one]
+
+// Adres, który przyjmie też `Address` z biblioteki mailer.
+fn email(text: String) -> Json | Problem
+  if len(text) > longest_email()
+    return TooLong(max: longest_email())
+  if not matches(text, "^[A-Za-z0-9.!#$%&'*+/=?^_`\{|\}~-]{1,64}@([A-Za-z0-9-]{1,63}\\.)+[A-Za-z0-9-]{2,63}$")
+    return NotEmail
+  return text
+
+// RFC 5321, punkt 4.5.3.1.3: 256 znaków razem z `<` i `>`.
+fn longest_email() -> Int
+  return 254
+
+fn read_amount(text: String, min: Money, required: Bool) -> Json | Problem
+  if text == ""
+    return empty(required)
+  found = amount(text) as Money or return NotAmount
+  if found < min
+    return AmountTooSmall(min: min)
+  return to_string(found)
+
+// Kwota wpisana po polsku albo po angielsku: `1 200,50`, `1200.50`. Zapis `1,200` nie przechodzi, bo nie wiadomo,
+// czy to tysiąc dwieście, czy jeden i dwie dziesiąte.
+fn amount(text: String) -> Money | NotAmount
+  if not matches(text, "^-?([0-9]+|[0-9]{1,3}(\\s[0-9]{3})+)([.,][0-9]{1,2})?$")
+    return NotAmount
+  return parse_money(join(chars(text).filter(c => contains("-0123456789.,", c)), "")) as Money or return NotAmount
+
+fn typed_amount(value: Json | NoKey) -> String | NotPlain
+  match value
+    Float number => return to_string(number)
+    _            => return plain(value)
+
+// Z JSON-a przychodzi 12.5, a człowiek ma widzieć 12.50. To, co sam wpisał, zostaje bez zmian.
+fn shown_amount(value: Json | NoKey) -> String
+  match value
+    Float number =>
+      text = to_string(number)
+      return to_string(amount(text) as Money or return text)
+    _            => return shown(value)
 
 fn fitting(text: String, max: Int) -> Json | Problem
   if len(text) > max
@@ -284,8 +432,8 @@ fn number(text: String, min: Int) -> Json | Problem
     return TooSmall(min: min)
   return n
 
-fn shown(sent: Map<String, Json>, name: String) -> String
-  return plain(get(sent, name)) as String or ""
+fn shown(value: Json | NoKey) -> String
+  return plain(value) as String or ""
 
 fn plain(value: Json | NoKey) -> String | NotPlain
   match value
@@ -295,16 +443,33 @@ fn plain(value: Json | NoKey) -> String | NotPlain
     String text => return trim(text)
     _           => return NotPlain
 
-fn sent_values(data: String) -> Map<String, Json>
-  return data as Map<String, Json> or form_values(data)
+fn sent_values(form: Form, data: String) -> Map<String, Json>
+  return data as Map<String, Json> or form_values(data, form.fields.filter(f => f.kind is Choices).map(f => f.name))
 
-fn form_values(data: String) -> Map<String, Json>
-  var values = empty_map()
+type SentText
+  name: String
+  value: String
+
+// Pola z `lists` przeglądarka wysyła raz na każdą zaznaczoną opcję. W pozostałych liczy się ostatnia wartość.
+fn form_values(data: String, lists: List<String>) -> Map<String, Json>
+  var sent = []
   for pair in split(data, "&")
     match split(pair, "=")
-      [name, value] => values = set(values, decoded(name), decoded(value))
-      _             => values = values
+      [name, value] => sent = sent + [SentText(name: decoded(name), value: decoded(value))]
+      _             => sent = sent
+  groups = group_by(sent, s => s.name)
+  var values = empty_map()
+  for name in keys(groups)
+    texts = sent_texts(groups, name)
+    if contains(lists, name)
+      values = set(values, name, texts)
+    else
+      values = set(values, name, at(texts, len(texts) - 1))
   return values
+
+fn sent_texts(groups: Map<String, List<SentText>>, name: String) -> List<String>
+  found = get(groups, name) as List<SentText> or []
+  return found.map(s => s.value)
 
 type OneText
   text: String
@@ -313,6 +478,92 @@ type OneText
 fn decoded(text: String) -> String
   one = "text=" + text as OneText or OneText(text: "")
   return join(split(one.text, "\r\n"), "\n")
+
+fn read_form_with_files(form: Form, upload: Upload) -> String | WrongFields
+  wrong = file_problems(form, upload.files)
+  match read_form(form, upload.data)
+    WrongFields w => return WrongFields(problems: w.problems + wrong)
+    String fields =>
+      if wrong != []
+        return WrongFields(problems: wrong)
+      return fields
+
+fn file_problems(form: Form, files: List<UploadedFile>) -> List<FieldProblem>
+  var problems = []
+  var known = []
+  for field in form.fields
+    match field.kind
+      Attachment k =>
+        known = known + [field.name]
+        match file_problem(files.filter(f => f.field == field.name).map(f => f.file), k.endings, k.max_kb, field.required)
+          GoodFile  => known = known
+          Problem p => problems = problems + [FieldProblem(field: field.name, problem: p)]
+      _            => known = known
+  return problems + files.filter(f => not contains(known, f.field)).map(f => FieldProblem(field: f.field, problem: UnknownField))
+
+type FileCheck = GoodFile
+
+fn file_problem(files: List<File>, endings: List<String>, max_kb: Int, required: Bool) -> GoodFile | Problem
+  match files
+    []     =>
+      if required
+        return Missing
+      return GoodFile
+    [file] =>
+      if endings != [] && endings.filter(e => ends_with(file.name, e)) == []
+        return WrongEnding(endings: endings)
+      if len(file.content) > max_kb * 1000
+        return FileTooBig(max_kb: max_kb)
+      return GoodFile
+    _      => return TooManyFiles
+
+// `SKAN.PDF` to też `.pdf`.
+fn ends_with(name: String, ending: String) -> Bool
+  return starts_with(backwards(name), backwards(ending))
+
+fn backwards(text: String) -> String
+  return join(chars(lower(text)).reverse(), "")
+
+fn problem_text(problem: Problem, language: Language) -> String
+  match language
+    Polish  => return polish(problem)
+    English => return english(problem)
+
+fn polish(problem: Problem) -> String
+  match problem
+    Missing          => return "To pole jest wymagane."
+    TooLong p        => return "Tekst jest za długi. Limit znaków: " + to_string(p.max) + "."
+    NotEmail         => return "To nie jest poprawny adres e-mail."
+    NotNumber        => return "To ma być liczba całkowita."
+    TooSmall p       => return "Najmniejsza liczba to " + to_string(p.min) + "."
+    NotAmount        => return "To ma być kwota, np. 1200,50."
+    AmountTooSmall p => return "Najmniejsza kwota to " + join(split(to_string(p.min), "."), ",") + "."
+    NotDay           => return "Nie ma takiej daty. Podaj ją jako RRRR-MM-DD."
+    NotYesNo         => return "To ma być true albo false."
+    NotOnList        => return "Tego nie ma na liście."
+    WrongEnding p    => return "Ten rodzaj pliku nie pasuje. Dozwolone: " + join(p.endings, ", ") + "."
+    FileTooBig p     => return "Plik jest za duży. Limit: " + to_string(p.max_kb) + " kB."
+    TooManyFiles     => return "Wybierz tylko jeden plik."
+    NotPlain         => return "To ma być tekst albo liczba."
+    UnknownField     => return "Formularz nie ma takiego pola."
+
+fn english(problem: Problem) -> String
+  match problem
+    Missing          => return "This field is required."
+    TooLong p        => return "This text is too long. Character limit: " + to_string(p.max) + "."
+    NotEmail         => return "This is not a valid email address."
+    NotNumber        => return "Enter a whole number."
+    TooSmall p       => return "The smallest number is " + to_string(p.min) + "."
+    NotAmount        => return "Enter an amount, e.g. 1200.50."
+    AmountTooSmall p => return "The smallest amount is " + to_string(p.min) + "."
+    NotDay           => return "There is no such date. Use YYYY-MM-DD."
+    NotYesNo         => return "This must be true or false."
+    NotOnList        => return "This is not on the list."
+    WrongEnding p    => return "This file type is not allowed. Allowed: " + join(p.endings, ", ") + "."
+    FileTooBig p     => return "This file is too big. Limit: " + to_string(p.max_kb) + " kB."
+    TooManyFiles     => return "Choose only one file."
+    NotPlain         => return "Enter text or a number."
+    UnknownField     => return "The form has no such field."
 
 fn read_upload(body: Bytes, content_type: String | NoField) -> Upload | UploadProblem
   header = parameters(content_type as String or return NotUpload)
@@ -329,7 +580,7 @@ fn read_upload(body: Bytes, content_type: String | NoField) -> Upload | UploadPr
   last = to_bytes("--")
   first = find(data, border, 0) as Int or return BrokenUpload
   var i = first + len(border.text)
-  var texts = empty_map()
+  var texts = []
   var files = []
   while not stands_at(data, last, i)
     if not stands_at(data, new_line, i)
@@ -342,9 +593,19 @@ fn read_upload(body: Bytes, content_type: String | NoField) -> Upload | UploadPr
           files = files + [UploadedFile(field: part.field, file: File(name: name, content: part.content))]
       NoKey       =>
         text = to_text(part.content) as String or return BrokenUpload
-        texts = put(texts, part.field, join(split(text, "\r\n"), "\n"))
+        texts = texts + [SentText(name: part.field, value: join(split(text, "\r\n"), "\n"))]
     i = end + len(border.text)
-  return Upload(data: to_json(texts), files: files)
+  return Upload(data: to_json(upload_values(texts)), files: files)
+
+// Bez opisu pól nie wiadomo, które z nich jest listą. Jest nią to, które przyszło więcej niż raz.
+fn upload_values(sent: List<SentText>) -> Map<String, Json>
+  groups = group_by(sent, s => s.name)
+  var values = empty_map()
+  for name in keys(groups)
+    match sent_texts(groups, name)
+      [text]     => values = set(values, name, text)
+      List texts => values = set(values, name, texts)
+  return values
 
 // Znaki i długość według RFC 2046, punkt 5.1.1.
 fn good_boundary(text: String) -> Bool

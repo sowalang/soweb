@@ -1,0 +1,201 @@
+// Formularz ze zgłoszeniem do pracy. `required` dotyczy wszystkich pól naraz.
+fn application(required: Bool) -> Form
+  skills = Choices(groups: [
+    Group(label: "", options: [Option(value: "1", label: "Excel")]),
+    Group(label: "Języki", options: [Option(value: "pl", label: "polski"), Option(value: "en", label: "angielski <C1>")]),
+    Group(label: "Inne, zamknięte", options: []),
+  ])
+  return Form(name: "apply", title: "Aplikuj", about: "", fields: [
+    Field(name: "email", label: "E-mail", hint: "", kind: Email, required: required),
+    Field(name: "salary", label: "Ile", hint: "", kind: Amount(min: 0.50), required: required),
+    Field(name: "consent", label: "Zgoda", hint: "", kind: YesNo, required: required),
+    Field(name: "skills", label: "Co umiesz", hint: "", kind: skills, required: required),
+    Field(name: "cv", label: "CV", hint: "", kind: Attachment(endings: [".pdf", ".DOCX"], max_kb: 1), required: required),
+  ])
+
+// Jedno pole z formularza, w którym nic nie jest wymagane: wynik z `read_form` albo kłopot.
+fn read_one(field: String, data: String) -> String
+  form = application(false)
+  only = form with fields: form.fields.filter(f => f.name == field)
+  match read_form(only, data)
+    String fields => return fields
+    WrongFields w => return join(w.problems.map(p => problem_text(p.problem, English)), " ")
+
+fn application_page(data: String, messages: List<Message>) -> String
+  return to_string(form_fields(application(true), data, messages))
+
+fn cv(name: String, size: Int) -> UploadedFile
+  return UploadedFile(field: "cv", file: File(name: name, content: to_bytes(pad_left("", size, "x"))))
+
+fn file_problems_of(files: List<UploadedFile>, required: Bool) -> List<FieldProblem>
+  form = application(required)
+  only = form with fields: form.fields.filter(f => f.name == "cv")
+  found = read_form_with_files(only, Upload(data: "{}", files: files)) as WrongFields or WrongFields(problems: [])
+  return found.problems
+
+fn cv_problem(problem: Problem) -> List<FieldProblem>
+  return [FieldProblem(field: "cv", problem: problem)]
+
+test Człowiek i AI wysyłają to samo innym zapisem, także w nowych polach
+  sent = read_form(application(true), "email=+jan%40webid.pl+&salary=1+200%2C5&consent=true&skills=en&skills=1") as String or ""
+  sent == "{\"email\":\"jan@webid.pl\",\"salary\":\"1200.50\",\"consent\":true,\"skills\":[\"1\",\"en\"]}"
+  read_form(application(true), "{\"email\":\"jan@webid.pl\",\"salary\":1200.5,\"consent\":true,\"skills\":[\"en\",\"1\"]}") == sent
+
+test Puste pola nieobowiązkowe
+  sent = read_form(application(false), "email=&salary=") as String or ""
+  sent == "{\"email\":null,\"salary\":null,\"consent\":false,\"skills\":[]}"
+  read_form(application(false), "{\"email\":null,\"salary\":null,\"consent\":null,\"skills\":null}") == sent
+
+test Puste pola obowiązkowe
+  names = ["email", "salary", "consent", "skills"]
+  for data in ["", "email=&salary=&consent=false&skills=", "{\"email\":\"\",\"salary\":\"\",\"consent\":false,\"skills\":[]}"]
+    read_form(application(true), data) == WrongFields(problems: names.map(n => FieldProblem(field: n, problem: Missing)))
+
+test Adres e-mail
+  read_one("email", "email=jan.kowalski%2Bpraca@praca.webid.pl") == "{\"email\":\"jan.kowalski+praca@praca.webid.pl\"}"
+  for wrong in ["jan", "jan@", "@webid.pl", "jan@webid", "jan kowalski@webid.pl", "jan@webid..pl", "jan@webid.pl, ola@webid.pl", "Jan <jan@webid.pl>"]
+    read_one("email", to_json(put(empty_map(), "email", wrong))) == "This is not a valid email address."
+  long = pad_left("", 60, "a") + "@" + join([1, 2, 3].map(n => pad_left("", 63, "b")), ".") + ".p"
+  len(long) == 254
+  read_one("email", "email=" + long) == "This is not a valid email address."
+  read_one("email", "email=" + long + "l") == "This text is too long. Character limit: 254."
+  read_one("email", "email=" + drop_prefix(long, "a") + "l") == "{\"email\":\"" + drop_prefix(long, "a") + "l\"}"
+
+test Kwotę można wpisać po polsku i po angielsku
+  // Odstęp z arkusza często nie jest zwykłą spacją, tylko znakiem U+00A0 albo U+202F.
+  hard_space = to_text(bytes([194, 160])) as String or ""
+  thin_space = to_text(bytes([226, 128, 175])) as String or ""
+  for text in ["1200,50", "1200.50", "1200,5", "1 200,50", "1" + hard_space + "200,50", "1" + thin_space + "200,50", " 1200.5 "]
+    read_one("salary", to_json(put(empty_map(), "salary", text))) == "{\"salary\":\"1200.50\"}"
+  read_one("salary", "{\"salary\":12}") == "{\"salary\":\"12.00\"}"
+  read_one("salary", "{\"salary\":0.5}") == "{\"salary\":\"0.50\"}"
+
+test Kwota, której nie da się odczytać na pewno, jest odrzucana
+  for text in ["dwa", "1,234", "1.234", "1,234.50", "12 00", "1  200", "+5", "1e3", "5,", ",5", "--5", "12 zł", "99999999999999999999999999"]
+    read_one("salary", to_json(put(empty_map(), "salary", text))) == "Enter an amount, e.g. 1200.50."
+  read_one("salary", "{\"salary\":12.345}") == "Enter an amount, e.g. 1200.50."
+  read_one("salary", "{\"salary\":true}") == "Enter text or a number."
+  read_one("salary", "salary=0%2C49") == "The smallest amount is 0.50."
+  read_one("salary", "salary=-1") == "The smallest amount is 0.50."
+
+test Zgoda to tylko true albo false
+  read_one("consent", "consent=true") == "{\"consent\":true}"
+  read_one("consent", "{\"consent\":true}") == "{\"consent\":true}"
+  read_one("consent", "{\"consent\":\"true\"}") == "{\"consent\":true}"
+  for data in ["consent=tak", "consent=on", "consent=1", "{\"consent\":1}", "{\"consent\":[true]}", "{\"consent\":{\"a\":1}}"]
+    read_one("consent", data) == "This must be true or false."
+
+test Kilka opcji z listy: kolejność z listy i bez powtórzeń
+  read_one("skills", "skills=en") == "{\"skills\":[\"en\"]}"
+  read_one("skills", "skills=en&skills=&skills=pl&skills=en") == "{\"skills\":[\"pl\",\"en\"]}"
+  read_one("skills", "{\"skills\":\"en\"}") == "{\"skills\":[\"en\"]}"
+  read_one("skills", "{\"skills\":[1,\"en\"]}") == "{\"skills\":[\"1\",\"en\"]}"
+  for data in ["skills=en&skills=de", "{\"skills\":[\"de\"]}", "{\"skills\":[[\"en\"]]}", "{\"skills\":{\"a\":1}}", "{\"skills\":true}"]
+    read_one("skills", data) == "This is not on the list."
+
+test Zwykłe pole wysłane dwa razy ma ostatnią wartość
+  read_one("email", "email=a@webid.pl&email=b@webid.pl") == "{\"email\":\"b@webid.pl\"}"
+
+test Formularz z plikiem sprawdza pola i plik razem
+  data = "{\"email\":\"jan@webid.pl\",\"salary\":\"2\",\"consent\":\"true\",\"skills\":[\"pl\",\"en\"]}"
+  good = read_form_with_files(application(true), Upload(data: data, files: [cv("cv.pdf", 1000)]))
+  good == "{\"email\":\"jan@webid.pl\",\"salary\":\"2.00\",\"consent\":true,\"skills\":[\"pl\",\"en\"]}"
+  read_form_with_files(application(true), Upload(data: data, files: [])) == WrongFields(problems: cv_problem(Missing))
+  both = read_form_with_files(application(false), Upload(data: "{\"email\":\"jan\"}", files: [cv("cv.exe", 1)]))
+  both == WrongFields(problems: [FieldProblem(field: "email", problem: NotEmail)] + cv_problem(WrongEnding(endings: [".pdf", ".DOCX"])))
+
+test Plik: końcówka, wielkość i liczba
+  file_problems_of([], false) == []
+  file_problems_of([], true) == cv_problem(Missing)
+  for name in ["cv.pdf", "CV.PDF", "a.b.docx", ".pdf"]
+    file_problems_of([cv(name, 0)], true) == []
+  for name in ["cv.exe", "cv.pdf.exe", "pdf", "cv.pdf ", ""]
+    file_problems_of([cv(name, 1)], true) == cv_problem(WrongEnding(endings: [".pdf", ".DOCX"]))
+  file_problems_of([cv("cv.pdf", 1001)], false) == cv_problem(FileTooBig(max_kb: 1))
+  file_problems_of([cv("a.pdf", 1), cv("b.pdf", 1)], false) == cv_problem(TooManyFiles)
+  file_problems_of([UploadedFile(field: "photo", file: File(name: "a.pdf", content: to_bytes("x")))], false) == [FieldProblem(field: "photo", problem: UnknownField)]
+
+test Bez listy końcówek pasuje każdy plik
+  form = Form(name: "scan", title: "", about: "", fields: [Field(name: "cv", label: "Skan", hint: "", kind: Attachment(endings: [], max_kb: 1), required: true)])
+  read_form_with_files(form, Upload(data: "{}", files: [cv("skan", 1)])) == "{}"
+  contains(to_string(form_fields(form, "", [])), "<input type='file' name='cv' accept='' required autofocus>") == true
+
+test Zwykły odczyt nie pyta o plik, ale nie przyjmie jego nazwy jako tekstu
+  form = Form(name: "scan", title: "", about: "", fields: [Field(name: "cv", label: "Skan", hint: "", kind: Attachment(endings: [], max_kb: 1), required: true)])
+  read_form(form, "") == "{}"
+  read_form(form, "cv=skan.pdf") == WrongFields(problems: cv_problem(UnknownField))
+
+test Zaznaczone opcje z przeglądarki dochodzą też razem z plikiem
+  part = "--b\r\nContent-Disposition: form-data; name="
+  body = part + "\"skills\"\r\n\r\npl\r\n" + part + "\"skills\"\r\n\r\nen\r\n" + part + "\"skills\"\r\n\r\n1\r\n" + part + "\"email\"\r\n\r\na@webid.pl\r\n--b--"
+  upload = read_upload(to_bytes(body), "multipart/form-data; boundary=b") as Upload or Upload(data: "", files: [])
+  upload.data == "{\"skills\":[\"pl\",\"en\",\"1\"],\"email\":\"a@webid.pl\"}"
+  read_form_with_files(application(false), upload) == "{\"email\":\"a@webid.pl\",\"salary\":null,\"consent\":false,\"skills\":[\"1\",\"pl\",\"en\"]}"
+
+test Nowe pola na stronie
+  for data in ["email=a%27b&salary=1+200%2C5&consent=true&skills=1&skills=en", "{\"email\":\"a'b\",\"salary\":\"1 200,5\",\"consent\":true,\"skills\":[\"1\",\"en\"]}"]
+    html = application_page(data, [])
+    contains(html, "<div data-field='email'><label>E-mail <input type='email' name='email' value='a&#39;b' maxlength='254' autocomplete='off' required autofocus></label></div>") == true
+    contains(html, "<input name='salary' value='1 200,5' inputmode='decimal' autocomplete='off' required>") == true
+    contains(html, "<div data-field='consent'><label><input type='checkbox' name='consent' value='true' checked required> Zgoda</label></div>") == true
+    contains(html, "<div data-field='skills'><fieldset><legend>Co umiesz</legend><label><input type='checkbox' name='skills' value='1' checked> Excel</label><fieldset><legend>Języki</legend><label><input type='checkbox' name='skills' value='pl'> polski</label><label><input type='checkbox' name='skills' value='en' checked> angielski &lt;C1&gt;</label></fieldset><fieldset disabled><legend>Inne, zamknięte</legend></fieldset></fieldset></div>") == true
+    contains(html, "<div data-field='cv'><label>CV <input type='file' name='cv' accept='.pdf,.DOCX' required></label></div>") == true
+
+test Na początku nic nie jest zaznaczone
+  contains(application_page("", []), " checked") == false
+  contains(application_page("consent=false", []), " checked") == false
+
+test Kwota z JSON-a ma na stronie grosze, a zła zostaje taka, jak przyszła
+  contains(application_page("{\"salary\":12.5}", []), "name='salary' value='12.50'") == true
+  contains(application_page("{\"salary\":12.345}", []), "name='salary' value='12.345'") == true
+
+test Przy błędzie kursor stoi na pierwszej opcji z listy
+  html = application_page("", [Message(field: "skills", text: "Wybierz coś")])
+  contains(html, "value='1' aria-invalid='true' autofocus> Excel") == true
+  contains(html, "value='pl' aria-invalid='true'> polski") == true
+  contains(html, "</fieldset></fieldset><p class='error' role='alert'>Wybierz coś</p></div>") == true
+  len(split(html, "autofocus")) == 2
+
+test AI zna warunki nowych pól, a o pliku nie wie
+  for required in [true, false]
+    server = McpServer(name: "praca", version: "1", instructions: "", tools: [Tool(form: application(required), effect: OnlyProposes)])
+    meta = "{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientCapabilities\":{}}}"
+    list = to_json(read_mcp("{\"id\":1,\"method\":\"tools/list\",\"params\":" + meta + "}", server))
+    contains(list, "\"email\":{\"type\":\"string\",\"description\":\"E-mail\",\"format\":\"email\",\"maxLength\":254}") == true
+    contains(list, "\"salary\":{\"type\":\"number\",\"description\":\"Ile\",\"minimum\":0.5}") == true
+    contains(list, "\"consent\":{\"type\":\"boolean\",\"description\":\"Zgoda\"}") == (not required)
+    contains(list, "\"consent\":{\"type\":\"boolean\",\"description\":\"Zgoda\",\"enum\":[true]}") == required
+    skills = "\"skills\":{\"type\":\"array\",\"description\":\"Co umiesz. 1 = Excel; pl = Języki: polski; en = Języki: angielski <C1>\",\"items\":{\"type\":\"string\",\"enum\":[\"1\",\"pl\",\"en\"]},\"uniqueItems\":true"
+    contains(list, skills + "}") == (not required)
+    contains(list, skills + ",\"minItems\":1}") == required
+    contains(list, "\"required\":[\"email\",\"salary\",\"consent\",\"skills\"]") == required
+    contains(list, "\"cv\"") == false
+
+test Każdy kłopot ma zdanie po polsku i po angielsku
+  problems = [
+    Missing, TooLong(max: 250), NotEmail, NotNumber, TooSmall(min: 1), NotAmount, AmountTooSmall(min: 10.50), NotDay,
+    NotYesNo, NotOnList, WrongEnding(endings: [".pdf", ".docx"]), FileTooBig(max_kb: 900), TooManyFiles, NotPlain, UnknownField,
+  ]
+  problems.map(p => problem_text(p, Polish)) == [
+    "To pole jest wymagane.", "Tekst jest za długi. Limit znaków: 250.", "To nie jest poprawny adres e-mail.",
+    "To ma być liczba całkowita.", "Najmniejsza liczba to 1.", "To ma być kwota, np. 1200,50.", "Najmniejsza kwota to 10,50.",
+    "Nie ma takiej daty. Podaj ją jako RRRR-MM-DD.", "To ma być true albo false.", "Tego nie ma na liście.",
+    "Ten rodzaj pliku nie pasuje. Dozwolone: .pdf, .docx.", "Plik jest za duży. Limit: 900 kB.", "Wybierz tylko jeden plik.",
+    "To ma być tekst albo liczba.", "Formularz nie ma takiego pola.",
+  ]
+  problems.map(p => problem_text(p, English)) == [
+    "This field is required.", "This text is too long. Character limit: 250.", "This is not a valid email address.",
+    "Enter a whole number.", "The smallest number is 1.", "Enter an amount, e.g. 1200.50.", "The smallest amount is 10.50.",
+    "There is no such date. Use YYYY-MM-DD.", "This must be true or false.", "This is not on the list.",
+    "This file type is not allowed. Allowed: .pdf, .docx.", "This file is too big. Limit: 900 kB.", "Choose only one file.",
+    "Enter text or a number.", "The form has no such field.",
+  ]
+
+// Wiele razy to samo pole nie może zająć serwera na długo, więc czas rośnie tu najwyżej tak jak treść.
+test Pole wysłane tysiące razy
+  part = "--b\r\nContent-Disposition: form-data; name=\"skills\"\r\n\r\npl\r\n"
+  body = join([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => pad_left("", 1500 * len(part), part)), "") + "--b--"
+  upload = read_upload(to_bytes(body), "multipart/form-data; boundary=b") as Upload or Upload(data: "", files: [])
+  len(split(upload.data, "pl")) == 15001
+  read_one("skills", upload.data) == "{\"skills\":[\"pl\"]}"
+  read_one("skills", join(split(upload.data, "\"pl\"").map(text => "skills=pl"), "&")) == "{\"skills\":[\"pl\"]}"
