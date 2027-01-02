@@ -46,14 +46,14 @@ Przykład to logowanie. Aplikacja ma własną tabelę osób, sama zapisuje sesj�
 
 Układ jest wzięty z Rails: kto zna jedną aplikację, znajdzie się w każdej, a agent nie wymyśla go od nowa. Listę plików ma [README](../README.md#gdzie-co-leży).
 
-Katalog to dział, np. `billing/` albo `crm/`, a rodzaj pliku jest w jego nazwie: `billing/invoice_store`, a nie `stores/invoice`. W Sowie katalog w `src/` staje się częścią każdej nazwy w kodzie, a nazwa pliku nie. `billing.find_invoice` mówi więc czytającemu coś ważnego, a końcówka `_store` niczego nie wydłuża. Pliki jednej rzeczy stoją obok siebie.
+Katalog to dział, np. `billing/` albo `crm/`, a rodzaj pliku jest w jego nazwie: `billing/invoice_store`, a nie `stores/invoice`. W Sowie nazwa w kodzie to ścieżka do pliku. `billing.invoice_store.find` mówi więc od razu, że to zapytanie do bazy i gdzie ono jest. Pliki jednej rzeczy stoją obok siebie.
 
 soweb tego układu nie wymaga i nie sprawdza. Ważniejsza granica, czyli kto ma dostęp do bazy, i tak jest w sygnaturach.
 
 Odrzucone:
 
-- **Katalogi `models/`, `views/` i `controllers/` jak w Rails:** w kodzie byłoby wszędzie `models.Invoice` i `models.NoInvoice`, a do przeczytania jednej funkcji trzeba chodzić po trzech katalogach. Przy działach byłoby to jeszcze dłuższe: `billing.models.Invoice`.
-- **Katalog na każdą rzecz, np. `src/invoice/`:** nazwa katalogu zajmuje nazwę zmiennej `invoice`, a duża aplikacja miałaby setki katalogów. W dziale zmienna jest wolna, ale zostaje długie `billing.invoice.find`.
+- **Katalogi `models/`, `views/` i `controllers/` jak w Rails:** w kodzie byłoby wszędzie `models.Invoice` i `models.invoice.NoInvoice`, a do przeczytania jednej funkcji trzeba chodzić po trzech katalogach. Przy działach byłoby to jeszcze dłuższe: `billing.models.Invoice`.
+- **Katalog na każdą rzecz, np. `src/invoice/`:** nazwa katalogu zajmuje nazwę zmiennej `invoice`, a duża aplikacja miałaby setki katalogów. W dziale zmienna jest wolna, ale nazwy są jeszcze dłuższe: `billing.invoice.store.find`.
 - **Liczba mnoga w kontrolerach, jak `invoices_controller` w Rails:** trzeba pamiętać, która nazwa jest w której liczbie, a pliki faktury przestają stać obok siebie.
 - **Sprawdzanie układu przez soweb:** biblioteka nie czyta plików, a mała aplikacja w jednym pliku też jest w porządku.
 

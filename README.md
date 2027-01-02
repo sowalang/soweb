@@ -29,7 +29,14 @@ src/
     client_store.sowa
 ```
 
-W kodzie widać dział, a nie plik: `billing.find_invoice(id, db)`, `crm.Client`. W samym `billing/` wystarczy `find_invoice`.
+Nazwa w kodzie to ścieżka do pliku, więc zawsze widać, który otworzyć:
+
+| W kodzie | Gdzie to jest |
+| --- | --- |
+| `billing.invoice_store.find(id, db)` | funkcja `find` w `src/billing/invoice_store.sowa` |
+| `billing.Invoice` | typ `Invoice` w `src/billing/invoice.sowa`; typ, który nazywa się jak plik, go nie powtarza |
+| `billing.invoice.NoInvoice` | inny typ z tego samego pliku |
+| `find(id, db)` | funkcja z tego samego pliku albo z pliku wprost w `src/` |
 
 | Plik | Co w nim jest | W Rails |
 | --- | --- | --- |
@@ -48,14 +55,17 @@ W kodzie widać dział, a nie plik: `billing.find_invoice(id, db)`, `crm.Client`
 
 - **Nazwy są w liczbie pojedynczej,** także kontrolerów.
 - **Funkcja kontrolera zaczyna się od metody HTTP:** `get_invoices`, `get_invoice`, `post_login`.
+- **Funkcja nie powtarza nazwy pliku:** `billing.invoice_store.find`, a nie `billing.invoice_store.find_invoice`.
 - **Kod w `impl/` i testy w `tests/` mają tę samą nazwę co plik w `src/`.**
 - **Plik powstaje dopiero, gdy jest potrzebny.** Produkt bez własnych stron nie ma `product_view` ani `product_controller`.
 - **Wprost w `src/` leży to, co wspólne:** `routes`, `web`, `store`, `layout_view`, `main`. Tych nazw używa się wszędzie bez przedrostka.
 - **Ekran w przeglądarce też leży wprost w `src/`,** bo `soweb.js` szuka `change` i `show` bez nazwy działu.
-- **Duży dział może mieć podkatalog:** funkcja `total` z `src/billing/reports/sales.sowa` to `billing.reports.total`. Nazwy pliku `sales` w kodzie nie ma, liczą się tylko katalogi. Podkatalogi będą w następnej wersji Sowy ([PR](https://github.com/sowalang/sowa/pull/178)), a w 0.3.2 działa jeden poziom.
+- **Duży dział może mieć podkatalog:** funkcja `total` z `src/billing/reports/sales.sowa` to `billing.reports.sales.total`.
 - **Mała aplikacja nie potrzebuje działów.** Wtedy te same pliki leżą wprost w `src/`.
 
-To umowa, której soweb nie sprawdza. Czy plik trzyma się swojej roli, widać w sygnaturach: funkcja z `_view` nie ma `db`, więc nie sięgnie do bazy. Cała aplikacja w tym układzie to [invoice_form](https://github.com/sowalang/soweb-examples/tree/main/invoice_form). Dlaczego tak, mówi [docs/design.md](docs/design.md#pliki-nazywają-się-tak-samo-w-każdej-aplikacji).
+Te nazwy działają w Sowie nowszej niż 0.3.2 ([PR](https://github.com/sowalang/sowa/pull/185)).
+
+Ten układ to umowa, której soweb nie sprawdza. Czy plik trzyma się swojej roli, widać w sygnaturach: funkcja z `_view` nie ma `db`, więc nie sięgnie do bazy. Cała aplikacja w tym układzie to [invoice_form](https://github.com/sowalang/soweb-examples/tree/main/invoice_form). Dlaczego tak, mówi [docs/design.md](docs/design.md#pliki-nazywają-się-tak-samo-w-każdej-aplikacji).
 
 ## Serwer MCP
 
