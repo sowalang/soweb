@@ -4,7 +4,9 @@
 // Bez tego pliku wszystko też działa, tylko każda zmiana wczytuje stronę od nowa.
 const SCREEN = "[data-screen]";
 const root = document.querySelector(SCREEN);
-const { change, show } = await import(root.dataset.app);
+const app = await import(root.dataset.app);
+const change = find(root.dataset.name, "change");
+const show = find(`${root.dataset.name}_view`, "show");
 // Ostatni ekran z serwera. Własnego stanu przeglądarka nie ma: reszta jest w polach formularza.
 let screen = JSON.parse(root.dataset.screen);
 let asking;
@@ -12,6 +14,14 @@ let asking;
 let saving;
 let typed;
 root.dataset.live = "";
+
+// Funkcja z pliku `crm.client_list` to w module `crm.client_list.change`, a z pliku wprost w src/ samo `change`.
+function find(file, name) {
+  const path = file.includes(".") ? `${file}.${name}` : name;
+  const found = path.split(".").reduce((part, key) => part?.[key], app);
+  if (!found) throw new Error(`soweb: no ${path} in ${root.dataset.app}, add it to: sowa build --target js --only`);
+  return found;
+}
 
 async function go(query, { typing, push } = {}) {
   asking?.abort();

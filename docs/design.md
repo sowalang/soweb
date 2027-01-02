@@ -170,6 +170,8 @@ Erlang, na którym stoją LiveView i Hologram, ma dziś dwie przewagi: używa ws
 - **Funkcja w atrybucie, jak w Elmie i Reakcie** (`oninput="{text => SearchTyped(text: text)}"`): najtrudniej to przeczytać, a `Html` przestaje być zwykłym tekstem.
 - **Skrypt soweb wpisany w treść strony:** nie trzeba by go kopiować, ale szedłby z każdą stroną od nowa, a JavaScript w tekście Sowy trudno czytać i poprawiać.
 - **Opis samych atrybutów zamiast `browser_screen`:** każda aplikacja powtarzałaby `data-screen` i resztę znaczników, a literówka psułaby stronę bez żadnego komunikatu.
+- **Jedna para `change` i `show` w całej aplikacji, wprost w `src/`** (tak było do 0.4.2): ekran leżał poza swoim działem, a drugiego nie dało się dodać, bo taka nazwa może być tylko jedna. Ekran ma więc nazwę: `browser_screen("crm.client_list", …)`.
+- **Szukanie ekranu bez nazwy,** np. pierwszego `change` w pliku: przy dwóch ekranach skrypt nie wiedziałby, który jest na stronie.
 - **Stałe adresy skryptów** (`/app.js` i `/soweb.js`): aplikacja, która trzyma pliki gdzie indziej albo ma wersję w nazwie pliku, nie mogłaby użyć `browser_screen`. Adresy podaje więc aplikacja.
 - **TypeScript jako wynik kompilacji:** typy sprawdziła już Sowa. Pliki `.d.ts` mają sens tylko dla starych widżetów.
 

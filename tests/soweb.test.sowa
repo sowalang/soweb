@@ -110,12 +110,12 @@ test Strona w przeglądarce nie użyje narzędzi, nawet z dobrymi nagłówkami
     post(headers_of("tools/list", NoField) with origin: site, "tools/list", "") == to_json(FromWebPage)
 
 test Dane ekranu są na stronie tekstem, a nie znacznikami
-  page = to_string(browser_screen("{\"q\":\"\\\"><script>\"}", html"<p>Jan</p>", Scripts(app: "/app.js", soweb: "/soweb.js")))
-  contains(page, "<div data-screen=\"{&quot;q&quot;:&quot;\\&quot;&gt;&lt;script&gt;&quot;}\" data-app=\"/app.js\"><p>Jan</p></div>") == true
+  page = to_string(browser_screen("crm.client_list", "{\"q\":\"\\\"><script>\"}", html"<p>Jan</p>", Scripts(app: "/app.js", soweb: "/soweb.js")))
+  contains(page, "<div data-name=\"crm.client_list\" data-screen=\"{&quot;q&quot;:&quot;\\&quot;&gt;&lt;script&gt;&quot;}\" data-app=\"/app.js\"><p>Jan</p></div>") == true
   len(split(page, "<script")) == 2
 
 test Adresy skryptów podaje aplikacja
-  page = to_string(browser_screen("{}", html"", Scripts(app: "/js/clients.7f3a.js", soweb: "/js/soweb.0.3.0.js")))
+  page = to_string(browser_screen("client_list", "{}", html"", Scripts(app: "/js/clients.7f3a.js", soweb: "/js/soweb.0.3.0.js")))
   contains(page, "<link rel=\"modulepreload\" href=\"/js/clients.7f3a.js\">") == true
   contains(page, "<script type=\"module\" src=\"/js/soweb.0.3.0.js\"></script>") == true
   contains(page, "data-app=\"/js/clients.7f3a.js\"") == true

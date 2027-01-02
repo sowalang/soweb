@@ -70,9 +70,10 @@ type LocalPath = String(
     Adres w tej samej aplikacji, np. `/clients/12`. Odrzuca też adresy, które zaczynają się od `/`, a przeglądarka
     otworzyłaby je na obcej stronie: `//inna.pl`, `/\inna.pl` i takie, w których po `/` jest tabulator albo nowy wiersz.
 
-fn browser_screen(data: String, body: Html, scripts: Scripts) -> Html
+fn browser_screen(name: String, data: String, body: Html, scripts: Scripts) -> Html
   desc
     Wstawia na stronę ekran, który po każdej literze i kliknięciu zmienia się bez wczytywania strony.
+    `name` to plik z `change`, np. `crm.client_list`, a `show` jest wtedy w `crm.client_list_view`.
     `data` to `to_json(screen)`, a `body` to `show(screen)`. Całe `data` widać w źródle strony.
 
 type Scripts
