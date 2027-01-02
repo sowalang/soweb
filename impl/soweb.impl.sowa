@@ -572,21 +572,21 @@ fn read_upload(body: Bytes, content_type: String | NoField) -> Upload | UploadPr
   boundary = get(header, "boundary") as String or return BrokenUpload
   if not good_boundary(boundary)
     return BrokenUpload
-  // Każda granica stoi na początku linii, więc pierwszej też trzeba dać linię przed nią.
-  data = to_bytes("\r\n") + body
   border = pattern("\r\n--" + boundary)
   blank = pattern("\r\n\r\n")
   new_line = to_bytes("\r\n")
   last = to_bytes("--")
-  first = find(data, border, 0) as Int or return BrokenUpload
-  var i = first + len(border.text)
+  // Każda granica stoi na początku linii, a przed pierwszą zwykle nie ma nawet końca linii.
+  var i = len(border.text) - 2
+  if not stands_at(body, to_bytes("--" + boundary), 0)
+    i = len(border.text) + (find(body, border, 0) as Int or return BrokenUpload)
   var texts = []
   var files = []
-  while not stands_at(data, last, i)
-    if not stands_at(data, new_line, i)
+  while not stands_at(body, last, i)
+    if not stands_at(body, new_line, i)
       return BrokenUpload
-    end = find(data, border, i) as Int or return BrokenUpload
-    part = read_part(slice(data, i, end), blank) as Part or return BrokenUpload
+    end = find(body, border, i) as Int or return BrokenUpload
+    part = read_part(body, i, end, blank) as Part or return BrokenUpload
     match part.file_name
       String name =>
         if name != "" || len(part.content) > 0
@@ -623,15 +623,17 @@ type Part
   content: Bytes
 
 // Nagłówki części kończy pusta linia, a dalej jest sama treść.
-fn read_part(part: Bytes, blank: Pattern) -> Part | BrokenUpload
-  end = find(part, blank, 0) as Int or return BrokenUpload
-  headers = to_text(slice(part, 0, end)) as String or return BrokenUpload
+fn read_part(body: Bytes, from: Int, to: Int, blank: Pattern) -> Part | BrokenUpload
+  end = find(body, blank, from) as Int or return BrokenUpload
+  if end + len(blank.text) > to
+    return BrokenUpload
+  headers = to_text(slice(body, from, end)) as String or return BrokenUpload
   for line in split(headers, "\r\n")
     name = at(split(line, ":"), 0)
     if lower(name) == "content-disposition"
       found = parameters(drop_prefix(line, name + ":"))
       field = get(found, "name") as String or return BrokenUpload
-      return Part(field: field, file_name: get(found, "filename"), content: slice(part, end + len(blank.text), len(part)))
+      return Part(field: field, file_name: get(found, "filename"), content: slice(body, end + len(blank.text), to))
   return BrokenUpload
 
 // `form-data; name="scan"; filename="a;b.pdf"`: pierwsze słowo jest w mapie pod pustą nazwą.
