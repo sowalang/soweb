@@ -120,6 +120,19 @@ match soweb.read_form(client_form(cities), req.body)
 
 Gdy AI wypełni formularz, aplikacja zapisuje jego nazwę i dane. Propozycja to wtedy ten sam formularz, otwarty z tymi danymi: człowiek może je poprawić, zanim go wyśle.
 
+## Adres w tej samej aplikacji
+
+Po zalogowaniu człowiek wraca na stronę, o którą prosił. Jej adres przychodzi z przeglądarki, więc ktoś mógłby podstawić tam obcą stronę. `soweb.LocalPath` przyjmuje tylko adres w tej samej aplikacji:
+
+```
+type Response = Ok(body: Html) | Redirect(to: soweb.LocalPath, cookies: Cookies)
+
+next = form.next as soweb.LocalPath or "/"
+return Redirect(to: next, cookies: req.cookies with session: key)
+```
+
+Sam warunek `starts_with(value, "/")` nie wystarcza: `//inna.pl` i `/\inna.pl` też zaczynają się od `/`, a przeglądarka otworzy je jako inną stronę. Ten sam typ nadaje się do adresu, który trafia do `href`.
+
 ## Serwer MCP
 
 Narzędzie to formularz i informacja, co robi:

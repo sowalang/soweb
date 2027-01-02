@@ -59,7 +59,7 @@ Odrzucone:
 
 ## Adresy
 
-Adresy to zwykły typ i dwie czyste funkcje w `routes.sowa`, obok `handle`. soweb niczego tu nie dodaje:
+Adresy to zwykły typ i dwie czyste funkcje w `routes.sowa`, obok `handle`. Z soweb jest tu tylko `LocalPath`, czyli adres w tej samej aplikacji:
 
 ```
 type Route = Index | ShowClient(id: ClientId) | SendAction(name: soweb.FormName)
@@ -67,7 +67,7 @@ type Route = Index | ShowClient(id: ClientId) | SendAction(name: soweb.FormName)
 fn route(method: Method, path: String) -> Route | UnknownPath
   example route(Get, "/clients/12") == ShowClient(id: 12)
 
-fn address(target: Route) -> String(starts_with(value, "/"))
+fn address(target: Route) -> soweb.LocalPath
   property route(Get, address(target)) == target || route(Post, address(target)) == target
 ```
 
@@ -81,6 +81,8 @@ Odrzucone:
 - **Osobny plik tras z własnym językiem, jak `routes.rb`:** to druga składnia do nauczenia, a kompilator nie wie, czy każda trasa ma obsługę.
 - **Skrót na siedem typowych tras, jak `resources :clients`:** w przeglądzie nie widać, które adresy naprawdę istnieją.
 - **Osobna funkcja na każdy adres, jak `client_path`:** o nowej trasie bez takiej funkcji nikt by nie przypomniał.
+
+- **`Request`, `Cookies` i `Response` z biblioteki:** każda aplikacja ma w nich co innego, np. własne ciasteczka i własne odpowiedzi. W `LocalPath` nie ma o czym decydować: reguła wynika z tego, jak przeglądarka czyta adres, a łatwo ją napisać z błędem.
 
 Otwarte: adres wpisany w HTML ręcznie (`href="/client/12"`) nie jest sprawdzany.
 
